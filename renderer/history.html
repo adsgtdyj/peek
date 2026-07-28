@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>通知历史</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: #f5f5f7;
+    color: #1c1c1e;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: #6e6e73;
+    letter-spacing: 0.3px;
+    margin-bottom: 14px;
+    text-transform: uppercase;
+  }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item {
+    background: #fff;
+    padding: 10px 14px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .item .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent);
+  }
+  .item .source {
+    font-size: 11px;
+    color: #86868b;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    flex-shrink: 0;
+  }
+  .item .task { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .status { font-size: 11px; color: var(--accent); font-weight: 600; }
+  .item .time { font-size: 11px; color: #a1a1a6; flex-shrink: 0; }
+  .item.status-completed { --accent: #22c55e; }
+  .item.status-waiting   { --accent: #f59e0b; }
+  .item.status-error     { --accent: #ef4444; }
+  .item.status-info      { --accent: #3b82f6; }
+  .empty { color: #a1a1a6; font-size: 13px; padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>最近通知</h1>
+<div class="list" id="list"><div class="empty">暂无通知</div></div>
+<script>
+  const listEl = document.getElementById('list');
+  const STATUS_TAG = { completed:'已完成', waiting:'需操作', error:'出错', info:'通知' };
+
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
+
+  function render(items) {
+    if (!items.length) {
+      listEl.innerHTML = '<div class="empty">暂无通知</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    items.forEach(addItem);
+  }
+
+  function addItem(evt, prepend = false) {
+    if (listEl.querySelector('.empty')) listEl.innerHTML = '';
+    const el = document.createElement('div');
+    el.className = `item status-${evt.status || 'info'}`;
+    el.innerHTML = `
+      <span class="dot"></span>
+      <span class="source">${escapeHtml(evt.source)}</span>
+      <span class="task" title="${escapeHtml(evt.task)}">${escapeHtml(evt.task)}</span>
+      <span class="status">${STATUS_TAG[evt.status] || ''}</span>
+      <span class="time">${fmtTime(evt.ts)}</span>
+    `;
+    if (prepend) listEl.prepend(el);
+    else listEl.appendChild(el);
+  }
+
+  function escapeHtml(s) {
+    return String(s||'').replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+  }
+
+  window.notifier.onHistoryInit(render);
+  window.notifier.onHistoryAdd((item) => addItem(item, true));
+  window.notifier.requestHistory();
+</script>
+</body>
+</html>

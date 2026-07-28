@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Runtime / logs
+notifier.log
+*.log
+probe_output.txt
+
+# Smoke test artifacts
+smoke-report-*.md
+smoke-shots-*/
+
+# Local env
+.env
+.env.*
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Python cache
+__pycache__/
+*.pyc

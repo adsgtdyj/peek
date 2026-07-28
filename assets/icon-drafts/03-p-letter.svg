@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+    <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆角方形底 -->
+  <rect x="36" y="36" width="440" height="440" rx="80" ry="80" fill="#0f172a"/>
+  <rect x="52" y="52" width="408" height="408" rx="68" ry="68" fill="url(#g1)" opacity="0.15"/>
+  <!-- 大 P 字母 -->
+  <path d="M160 420 V120 H280 q70 0 70 60 q0 60 -70 60 H160" fill="url(#g2)" stroke="none"/>
+  <!-- P 的横杠形成"窥视"缝隙 -->
+  <rect x="280" y="180" width="70" height="60" rx="0" fill="#0f172a"/>
+  <!-- 眼睛在 P 的空白处 -->
+  <circle cx="315" cy="210" r="18" fill="white"/>
+  <circle cx="320" cy="210" r="9" fill="#1e1b4b"/>
+  <circle cx="323" cy="207" r="3" fill="rgba(255,255,255,0.6)"/>
+  <!-- 状态点 -->
+  <circle cx="400" cy="120" r="20" fill="#4ade80"/>
+  <circle cx="400" cy="120" r="8" fill="rgba(255,255,255,0.4)"/>
+</svg>

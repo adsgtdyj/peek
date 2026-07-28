@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>Peek 图标方案预览</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 48px;
+    background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+    font-family: -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+    color: #e2e8f0;
+    min-height: 100vh;
+  }
+  h1 {
+    font-size: 32px;
+    font-weight: 300;
+    letter-spacing: 2px;
+    margin: 0 0 8px;
+  }
+  .sub {
+    color: #64748b;
+    margin-bottom: 40px;
+    font-size: 14px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 32px;
+    max-width: 1200px;
+  }
+  .card {
+    background: rgba(30, 41, 59, 0.6);
+    border: 1px solid rgba(148, 163, 184, 0.1);
+    border-radius: 20px;
+    padding: 32px;
+    backdrop-filter: blur(20px);
+    transition: transform .2s, border-color .2s;
+  }
+  .card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(148, 163, 184, 0.3);
+  }
+  .row {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    margin-bottom: 24px;
+  }
+  .icon-lg {
+    width: 180px;
+    height: 180px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 12px 24px rgba(0,0,0,0.4));
+  }
+  .previews {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .preview-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: #94a3b8;
+  }
+  .preview-item img { border-radius: 8px; }
+  .title {
+    font-size: 20px;
+    font-weight: 600;
+    color: #f1f5f9;
+    margin-bottom: 8px;
+  }
+  .tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: rgba(99, 102, 241, 0.2);
+    color: #a5b4fc;
+    font-size: 12px;
+    margin-right: 6px;
+  }
+  .desc {
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1.6;
+    margin-top: 12px;
+  }
+  .swatches {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .swatch { width: 20px; height: 20px; border-radius: 6px; }
+</style>
+</head>
+<body>
+  <h1>Peek 图标 · 4 套方案</h1>
+  <div class="sub">选一套告诉我编号，我出 512×512 PNG + Windows .ico，打包直接接入</div>
+
+  <div class="grid">
+
+    <!-- 方案 1 -->
+    <div class="card">
+      <div class="row">
+        <img class="icon-lg" src="01-eye-capsule.svg"/>
+        <div class="previews">
+          <div class="preview-item"><img src="01-eye-capsule.svg" width="64" height="64"/>Dock/Taskbar</div>
+          <div class="preview-item"><img src="01-eye-capsule.svg" width="32" height="32"/>Tray</div>
+          <div class="preview-item"><img src="01-eye-capsule.svg" width="16" height="16"/>Favicon</div>
+        </div>
+      </div>
+      <div class="title">01 · 胶囊之眼</div>
+      <span class="tag">具象</span><span class="tag">紫色</span><span class="tag">友好</span>
+      <div class="desc">
+        胶囊形状（Peek 的核心 UI）里一只窥视的眼睛，眼睛偏一侧模拟"偷瞄"动作。角落绿点暗示"任务完成"状态。识别度最高，用户第一眼能猜到是通知类工具。
+      </div>
+      <div class="swatches">
+        <div class="swatch" style="background:#6366f1"></div>
+        <div class="swatch" style="background:#8b5cf6"></div>
+        <div class="swatch" style="background:#4ade80"></div>
+      </div>
+    </div>
+
+    <!-- 方案 2 -->
+    <div class="card">
+      <div class="row">
+        <img class="icon-lg" src="02-capsule-ui.svg"/>
+        <div class="previews">
+          <div class="preview-item"><img src="02-capsule-ui.svg" width="64" height="64"/>Dock/Taskbar</div>
+          <div class="preview-item"><img src="02-capsule-ui.svg" width="32" height="32"/>Tray</div>
+          <div class="preview-item"><img src="02-capsule-ui.svg" width="16" height="16"/>Favicon</div>
+        </div>
+      </div>
+      <div class="title">02 · 通知卡片</div>
+      <span class="tag">写实</span><span class="tag">深色</span><span class="tag">工程感</span>
+      <div class="desc">
+        直接把"顶部胶囊通知"的 UI 抽象成图标：蓝色顶部条 + 文字条 + 绿黄状态条 + 底部窥视眼。像 Slack/Linear 那类工程工具的图标语言，专业感强。缺点：16px 小尺寸下文字条会糊。
+      </div>
+      <div class="swatches">
+        <div class="swatch" style="background:#0f172a"></div>
+        <div class="swatch" style="background:#38bdf8"></div>
+        <div class="swatch" style="background:#22c55e"></div>
+        <div class="swatch" style="background:#f59e0b"></div>
+      </div>
+    </div>
+
+    <!-- 方案 3 -->
+    <div class="card">
+      <div class="row">
+        <img class="icon-lg" src="03-p-letter.svg"/>
+        <div class="previews">
+          <div class="preview-item"><img src="03-p-letter.svg" width="64" height="64"/>Dock/Taskbar</div>
+          <div class="preview-item"><img src="03-p-letter.svg" width="32" height="32"/>Tray</div>
+          <div class="preview-item"><img src="03-p-letter.svg" width="16" height="16"/>Favicon</div>
+        </div>
+      </div>
+      <div class="title">03 · P + 窥视眼</div>
+      <span class="tag">符号</span><span class="tag">暖色</span><span class="tag">辨识</span>
+      <div class="desc">
+        字母 P 作为主体，P 的空白处藏一只小眼睛（"字母背后的观察者"）。橙红渐变冲击力强，在深色任务栏里存在感突出。适合作为主品牌图标反复曝光。
+      </div>
+      <div class="swatches">
+        <div class="swatch" style="background:#0f172a"></div>
+        <div class="swatch" style="background:#f59e0b"></div>
+        <div class="swatch" style="background:#ef4444"></div>
+        <div class="swatch" style="background:#fbbf24"></div>
+      </div>
+    </div>
+
+    <!-- 方案 4 -->
+    <div class="card">
+      <div class="row">
+        <img class="icon-lg" src="04-radar-eye.svg"/>
+        <div class="previews">
+          <div class="preview-item"><img src="04-radar-eye.svg" width="64" height="64"/>Dock/Taskbar</div>
+          <div class="preview-item"><img src="04-radar-eye.svg" width="32" height="32"/>Tray</div>
+          <div class="preview-item"><img src="04-radar-eye.svg" width="16" height="16"/>Favicon</div>
+        </div>
+      </div>
+      <div class="title">04 · 多源雷达</div>
+      <span class="tag">抽象</span><span class="tag">科技</span><span class="tag">冷色</span>
+      <div class="desc">
+        雷达扫描 + 多个彩色节点（Claude / WorkBuddy / 其它 AI），中心眼睛俯视全局。最贴合 Peek 的定位："同时监听多个 AI 工具的进度"。视觉最抽象、气质最贴近开发者工具。
+      </div>
+      <div class="swatches">
+        <div class="swatch" style="background:#0f172a"></div>
+        <div class="swatch" style="background:#06b6d4"></div>
+        <div class="swatch" style="background:#3b82f6"></div>
+        <div class="swatch" style="background:#a78bfa"></div>
+        <div class="swatch" style="background:#4ade80"></div>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

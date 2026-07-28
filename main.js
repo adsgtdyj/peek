@@ -1,0 +1,439 @@
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage } = require('electron');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const os = require('os');
+const { exec } = require('child_process');
+
+const PORT = 47823;
+const MAX_HISTORY = 50;
+
+const ARK_ENDPOINT = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
+const ARK_MODEL = 'ep-20260604101325-f2wcq';
+const ARK_API_KEY = process.env.ARK_API_KEY || '';
+const TRANSLATE_CACHE_FILE = path.join(os.homedir(), '.peek', 'title_translations.json');
+
+let notifyWins = [];
+let historyWin = null;
+let tray = null;
+const history = [];
+let translationCache = loadTranslationCache();
+const inflightTranslations = new Map();
+
+function loadTranslationCache() {
+  try {
+    if (fs.existsSync(TRANSLATE_CACHE_FILE)) {
+      return JSON.parse(fs.readFileSync(TRANSLATE_CACHE_FILE, 'utf8')) || {};
+    }
+  } catch (e) {
+    console.warn('[notifier] load translation cache failed:', e.message);
+  }
+  return {};
+}
+
+function saveTranslationCache() {
+  try {
+    const dir = path.dirname(TRANSLATE_CACHE_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(TRANSLATE_CACHE_FILE, JSON.stringify(translationCache, null, 2));
+  } catch (e) {
+    console.warn('[notifier] save translation cache failed:', e.message);
+  }
+}
+
+function looksLikeChinese(s) {
+  return /[一-鿿]/.test(s);
+}
+
+function translateWithArk(text) {
+  if (inflightTranslations.has(text)) return inflightTranslations.get(text);
+
+  const promise = new Promise((resolve) => {
+    if (!ARK_API_KEY) return resolve(null);
+
+    const body = JSON.stringify({
+      model: ARK_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你是任务标题翻译助手。将用户给的英文短语翻译为简洁、自然的中文（10 个汉字以内，尽量口语化，保留专有名词原文），只输出译文，不要引号、不要多余解释。',
+        },
+        { role: 'user', content: text },
+      ],
+      temperature: 0.2,
+      max_tokens: 60,
+    });
+
+    const req = https.request(
+      ARK_ENDPOINT,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${ARK_API_KEY}`,
+          'Content-Length': Buffer.byteLength(body),
+        },
+        timeout: 5000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          try {
+            const data = Buffer.concat(chunks).toString('utf8');
+            const j = JSON.parse(data);
+            const txt = j?.choices?.[0]?.message?.content?.trim() || '';
+            resolve(txt || null);
+          } catch (e) {
+            resolve(null);
+          }
+        });
+      },
+    );
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.write(body);
+    req.end();
+  });
+
+  inflightTranslations.set(text, promise);
+  promise.finally(() => inflightTranslations.delete(text));
+  return promise;
+}
+
+async function ensureTranslated(evt) {
+  const original = evt.task;
+  if (!original || looksLikeChinese(original)) return;
+
+  const cached = translationCache[original];
+  if (cached) {
+    updateEventTask(evt.id, cached, original);
+    return;
+  }
+
+  const translated = await translateWithArk(original);
+  if (translated) {
+    translationCache[original] = translated;
+    saveTranslationCache();
+    updateEventTask(evt.id, translated, original);
+  }
+}
+
+function updateEventTask(id, newTask, originalTask) {
+  const item = history.find((h) => h.id === id);
+  if (item) {
+    item.task = newTask;
+    item.originalTask = originalTask;
+  }
+  for (const win of notifyWins) {
+    if (!win || win.isDestroyed()) continue;
+    win.webContents.send('event:update', { id, task: newTask, originalTask });
+  }
+  if (historyWin && !historyWin.isDestroyed()) {
+    historyWin.webContents.send('history:update', { id, task: newTask, originalTask });
+  }
+}
+
+
+function createNotifyWindowFor(display) {
+  const { workArea } = display;
+  const winWidth = 720;
+  const winHeight = 600;
+
+  const win = new BrowserWindow({
+    width: winWidth,
+    height: winHeight,
+    x: Math.floor(workArea.x + (workArea.width - winWidth) / 2),
+    y: workArea.y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    focusable: false,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+    },
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  win.once('ready-to-show', () => {
+    win.showInactive();
+  });
+
+  return win;
+}
+
+function rebuildNotifyWindows() {
+  for (const win of notifyWins) {
+    if (!win.isDestroyed()) {
+      try { win.close(); } catch (e) {}
+    }
+  }
+  notifyWins = [];
+
+  const displays = screen.getAllDisplays();
+  console.log(`[notifier] displays count = ${displays.length}`);
+  const primaryId = screen.getPrimaryDisplay().id;
+  for (const display of displays) {
+    try {
+      const win = createNotifyWindowFor(display);
+      notifyWins.push(win);
+      console.log(`[notifier] window on display=${display.id} primary=${display.id === primaryId} x=${win.getBounds().x}`);
+    } catch (e) {
+      console.warn('[notifier] create window for display failed:', e.message);
+    }
+  }
+}
+
+function getNotifyWinByWebContents(webContents) {
+  return BrowserWindow.fromWebContents(webContents);
+}
+
+function createHistoryWindow() {
+  if (historyWin && !historyWin.isDestroyed()) {
+    historyWin.show();
+    historyWin.focus();
+    return;
+  }
+  historyWin = new BrowserWindow({
+    width: 520,
+    height: 640,
+    title: '任务通知历史',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+    },
+  });
+  historyWin.loadFile(path.join(__dirname, 'renderer', 'history.html'));
+  historyWin.on('closed', () => (historyWin = null));
+
+  historyWin.webContents.on('did-finish-load', () => {
+    historyWin.webContents.send('history:init', history);
+  });
+}
+
+function isAutoLaunchEnabled() {
+  if (process.platform !== 'win32') return false;
+  return app.getLoginItemSettings({ path: process.execPath }).openAtLogin;
+}
+
+function setAutoLaunch(enabled) {
+  if (process.platform !== 'win32') return;
+  app.setLoginItemSettings({
+    openAtLogin: enabled,
+    path: process.execPath,
+    args: ['--autostart'],
+  });
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '查看历史', click: () => createHistoryWindow() },
+      {
+        label: '开机启动',
+        type: 'checkbox',
+        checked: isAutoLaunchEnabled(),
+        click: (item) => {
+          setAutoLaunch(item.checked);
+          rebuildTrayMenu();
+        },
+      },
+      { type: 'separator' },
+      { label: `HTTP 服务: http://127.0.0.1:${PORT}`, enabled: false },
+      { type: 'separator' },
+      { label: '退出', role: 'quit' },
+    ]),
+  );
+}
+
+function createTray() {
+  const iconPath = path.join(__dirname, 'assets', 'tray.png');
+  let image;
+  try {
+    image = nativeImage.createFromPath(iconPath);
+    if (image.isEmpty()) throw new Error('empty tray image');
+  } catch (e) {
+    image = nativeImage.createFromDataURL(
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAAY0lEQVR4nGNgGAWjYBSMglEwCkbBKBgFo2AUDBrACgIsDAxsDAwMLDA2CxwzGQMDIwMDMxwzM8AZTFAaLI4CmBiZ/9MYGRgYWKA0M4LNBLYFTLPAaSbG/wxMTNjMoBBAAA==',
+    );
+  }
+  tray = new Tray(image);
+  tray.setToolTip('AI 任务通知');
+  rebuildTrayMenu();
+  tray.on('click', () => createHistoryWindow());
+}
+
+function pushEvent(evt) {
+  const enriched = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    ts: Date.now(),
+    source: evt.source || 'unknown',
+    task: evt.task || '(未命名任务)',
+    status: evt.status || 'info',
+    sourceApp: evt.sourceApp || '',
+    message: evt.message || '',
+  };
+  history.unshift(enriched);
+  if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+
+  console.log(`[notifier] event: ${enriched.source} / ${enriched.task} / ${enriched.status}`);
+
+  for (const win of notifyWins) {
+    if (!win || win.isDestroyed()) continue;
+    try {
+      if (!win.isVisible()) win.showInactive();
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.moveTop();
+      win.webContents.send('event:new', enriched);
+    } catch (e) {
+      console.warn('[notifier] show/raise failed:', e.message);
+    }
+  }
+  if (historyWin && !historyWin.isDestroyed()) {
+    historyWin.webContents.send('history:add', enriched);
+  }
+
+  ensureTranslated(enriched).catch((e) => console.warn('[notifier] translate failed:', e.message));
+}
+
+function startHttpServer() {
+  const server = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    if (req.method === 'GET' && req.url === '/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, version: '0.1.0' }));
+    }
+
+    if (req.method === 'POST' && req.url === '/event') {
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        try {
+          const body = Buffer.concat(chunks).toString('utf8');
+          const payload = JSON.parse(body || '{}');
+          pushEvent(payload);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true }));
+        } catch (e) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: e.message }));
+        }
+      });
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`[notifier] HTTP listening on http://127.0.0.1:${PORT}`);
+  });
+}
+
+ipcMain.on('capsule:hover', (e, hovering) => {
+  const win = getNotifyWinByWebContents(e.sender);
+  if (!win || win.isDestroyed()) return;
+  win.setIgnoreMouseEvents(!hovering, { forward: true });
+});
+
+ipcMain.on('capsule:mouse-region', (e, hasCapsules) => {
+  const win = getNotifyWinByWebContents(e.sender);
+  if (!win || win.isDestroyed()) return;
+  if (!hasCapsules) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+  } else {
+    win.setIgnoreMouseEvents(false, { forward: true });
+  }
+});
+
+ipcMain.on('capsule:click', (_e, evt) => {
+  if (!evt || !evt.sourceApp) return;
+  focusApp(evt.sourceApp);
+});
+
+ipcMain.on('history:request', (e) => {
+  e.sender.send('history:init', history);
+});
+
+function focusApp(appHint) {
+  if (!appHint) return;
+  if (process.platform !== 'win32') {
+    shell.openPath(appHint).catch(() => {});
+    return;
+  }
+  const psScript = `
+    $ErrorActionPreference='SilentlyContinue';
+    Add-Type @"
+      using System;
+      using System.Runtime.InteropServices;
+      public class Win32 {
+        [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int n);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+      }
+"@;
+    $hint = '${appHint.replace(/'/g, "''")}';
+    $procs = Get-Process | Where-Object {
+      $_.MainWindowHandle -ne 0 -and (
+        $_.ProcessName -like "*$hint*" -or $_.MainWindowTitle -like "*$hint*"
+      )
+    };
+    if ($procs) {
+      $p = $procs | Select-Object -First 1;
+      [Win32]::ShowWindowAsync($p.MainWindowHandle, 9) | Out-Null;
+      [Win32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null;
+    }
+  `;
+  exec(
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "${psScript.replace(/"/g, '\\"').replace(/\n/g, ' ')}"`,
+    (err) => {
+      if (err) console.warn('[notifier] focus failed:', err.message);
+    },
+  );
+}
+
+app.whenReady().then(() => {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  rebuildNotifyWindows();
+  createTray();
+  startHttpServer();
+
+  screen.on('display-added', () => rebuildNotifyWindows());
+  screen.on('display-removed', () => rebuildNotifyWindows());
+  screen.on('display-metrics-changed', (_e, _display, changedMetrics) => {
+    if (changedMetrics && (changedMetrics.bounds || changedMetrics.workArea)) {
+      rebuildNotifyWindows();
+    }
+  });
+
+  if (process.platform === 'darwin') app.dock.hide();
+});
+
+app.on('window-all-closed', (e) => {
+  e.preventDefault();
+});

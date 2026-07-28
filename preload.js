@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('notifier', {
+  onEvent: (cb) => ipcRenderer.on('event:new', (_e, evt) => cb(evt)),
+  onEventUpdate: (cb) => ipcRenderer.on('event:update', (_e, patch) => cb(patch)),
+  onHistoryInit: (cb) => ipcRenderer.on('history:init', (_e, list) => cb(list)),
+  onHistoryAdd: (cb) => ipcRenderer.on('history:add', (_e, item) => cb(item)),
+  onHistoryUpdate: (cb) => ipcRenderer.on('history:update', (_e, patch) => cb(patch)),
+  requestHistory: () => ipcRenderer.send('history:request'),
+  setHover: (hovering) => ipcRenderer.send('capsule:hover', hovering),
+  setMouseRegion: (has) => ipcRenderer.send('capsule:mouse-region', has),
+  clickCapsule: (evt) => ipcRenderer.send('capsule:click', evt),
+});

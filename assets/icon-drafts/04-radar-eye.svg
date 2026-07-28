@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <radialGradient id="r1">
+      <stop offset="0%" stop-color="rgba(59,130,246,0.3)"/>
+      <stop offset="100%" stop-color="rgba(6,182,212,0)"/>
+    </radialGradient>
+  </defs>
+  <!-- 深色背景 -->
+  <rect x="36" y="36" width="440" height="440" rx="88" ry="88" fill="#0f172a"/>
+  <!-- 雷达波纹 -->
+  <circle cx="256" cy="256" r="160" fill="url(#r1)"/>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="rgba(59,130,246,0.2)" stroke-width="2"/>
+  <circle cx="256" cy="256" r="80" fill="none" stroke="rgba(59,130,246,0.15)" stroke-width="2"/>
+  <circle cx="256" cy="256" r="40" fill="none" stroke="rgba(59,130,246,0.1)" stroke-width="2"/>
+  <!-- 雷达扫描弧 -->
+  <path d="M256 256 L256 96 A160 160 0 0 1 416 256 Z" fill="url(#g1)" opacity="0.25"/>
+  <!-- 被监控的 AI 节点 -->
+  <circle cx="256" cy="130" r="20" fill="#38bdf8" opacity="0.8"/>
+  <circle cx="160" cy="200" r="14" fill="#a78bfa" opacity="0.7"/>
+  <circle cx="340" cy="180" r="16" fill="#4ade80" opacity="0.7"/>
+  <circle cx="200" cy="340" r="12" fill="#fbbf24" opacity="0.6"/>
+  <circle cx="350" cy="320" r="15" fill="#f472b6" opacity="0.7"/>
+  <!-- 中心眼睛 -->
+  <circle cx="256" cy="256" r="24" fill="#1e293b"/>
+  <circle cx="256" cy="256" r="18" fill="white"/>
+  <circle cx="260" cy="256" r="10" fill="#0f172a"/>
+  <circle cx="263" cy="252" r="3" fill="rgba(255,255,255,0.5)"/>
+</svg>

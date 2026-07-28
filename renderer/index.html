@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Notifier</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: transparent;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+
+  #stack {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .capsule {
+    pointer-events: auto;
+    position: relative;
+    min-width: 200px;
+    max-width: 640px;
+    width: max-content;
+    padding: 10px 14px 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: rgba(24, 24, 28, 0.72);
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    box-shadow:
+      0 10px 40px rgba(0, 0, 0, 0.35),
+      0 2px 8px rgba(0, 0, 0, 0.25),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    color: #ececf1;
+    font-size: 13px;
+    line-height: 1.35;
+    letter-spacing: 0.2px;
+    transform: translateY(-140%);
+    opacity: 0;
+    transition:
+      transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 260ms ease;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .capsule.visible {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .capsule.leaving {
+    transform: translateY(-140%);
+    opacity: 0;
+  }
+
+  .capsule::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--accent, #6b7280);
+    border-radius: 999px 0 0 999px;
+  }
+
+  .capsule .dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent, #6b7280);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #6b7280) 20%, transparent);
+    position: relative;
+  }
+
+  .capsule.status-waiting .dot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.5;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%   { transform: scale(1);   opacity: 0.5; }
+    70%  { transform: scale(2.2); opacity: 0;   }
+    100% { transform: scale(2.2); opacity: 0;   }
+  }
+
+  .capsule .source {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.55);
+    font-weight: 500;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  .capsule .divider {
+    width: 1px;
+    height: 12px;
+    background: rgba(255, 255, 255, 0.15);
+    flex-shrink: 0;
+  }
+
+  .capsule .task {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 440px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #f5f5f7;
+    font-weight: 500;
+  }
+
+  .capsule .status-tag {
+    flex-shrink: 0;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .capsule .close {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 150ms ease;
+    margin-left: -4px;
+  }
+
+  .capsule .close:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .capsule .progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 100%;
+    background: var(--accent);
+    opacity: 0.35;
+    transform-origin: left;
+    animation: countdown var(--duration, 6000ms) linear forwards;
+  }
+
+  .capsule.paused .progress {
+    animation-play-state: paused;
+  }
+
+  @keyframes countdown {
+    from { transform: scaleX(1); }
+    to   { transform: scaleX(0); }
+  }
+
+  .capsule.status-completed { --accent: #34d399; }
+  .capsule.status-waiting   { --accent: #fbbf24; }
+  .capsule.status-error     { --accent: #f87171; }
+  .capsule.status-info      { --accent: #93c5fd; }
+</style>
+</head>
+<body>
+<div id="stack"></div>
+<script>
+  const stack = document.getElementById('stack');
+  const capsules = new Map();
+
+  const STATUS_TAG = {
+    completed: '已完成',
+    waiting: '需操作',
+    error: '出错',
+    info: '通知',
+  };
+
+  const DEFAULT_DURATION_MS = 6000;
+  const WAITING_DURATION_MS = 15000;
+
+  function updateMouseRegion() {
+    window.notifier.setMouseRegion(capsules.size > 0);
+  }
+
+  function render(evt) {
+    const el = document.createElement('div');
+    el.className = `capsule status-${evt.status || 'info'}`;
+    el.style.setProperty(
+      '--duration',
+      `${(evt.status === 'waiting' ? WAITING_DURATION_MS : DEFAULT_DURATION_MS)}ms`,
+    );
+    el.innerHTML = `
+      <span class="dot"></span>
+      <span class="source">${escapeHtml(evt.source || 'AI')}</span>
+      <span class="divider"></span>
+      <span class="task" title="${escapeHtml(evt.task || '')}">${escapeHtml(evt.task || '(未命名任务)')}</span>
+      <span class="status-tag">${STATUS_TAG[evt.status] || '通知'}</span>
+      <span class="close" data-role="close">&times;</span>
+      <span class="progress"></span>
+    `;
+
+    const remove = () => {
+      el.classList.add('leaving');
+      setTimeout(() => {
+        el.remove();
+        capsules.delete(evt.id);
+        updateMouseRegion();
+      }, 300);
+    };
+
+    const duration = evt.status === 'waiting' ? WAITING_DURATION_MS : DEFAULT_DURATION_MS;
+    let timer = setTimeout(remove, duration + 60);
+
+    el.addEventListener('mouseenter', () => {
+      window.notifier.setHover(true);
+      el.classList.add('paused');
+      clearTimeout(timer);
+    });
+    el.addEventListener('mouseleave', () => {
+      window.notifier.setHover(false);
+      el.classList.remove('paused');
+      timer = setTimeout(remove, duration + 60);
+    });
+
+    el.addEventListener('click', (e) => {
+      if (e.target && e.target.dataset && e.target.dataset.role === 'close') {
+        e.stopPropagation();
+        remove();
+        return;
+      }
+      window.notifier.clickCapsule(evt);
+      remove();
+    });
+
+    stack.appendChild(el);
+    capsules.set(evt.id, el);
+    requestAnimationFrame(() => {
+      el.classList.add('visible');
+    });
+    updateMouseRegion();
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  window.notifier.onEvent(render);
+  window.notifier.onEventUpdate(({ id, task, originalTask }) => {
+    const el = capsules.get(id);
+    if (!el) return;
+    const taskEl = el.querySelector('.task');
+    if (!taskEl) return;
+    taskEl.textContent = task;
+    taskEl.title = originalTask ? `${task}\n(原文: ${originalTask})` : task;
+  });
+</script>
+</body>
+</html>

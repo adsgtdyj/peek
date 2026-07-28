@@ -1,0 +1,43 @@
+{
+  "name": "ai-task-notifier",
+  "version": "0.1.0",
+  "description": "顶部胶囊通知：监听 Claude Code 和 WorkBuddy 的任务状态变化",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64",
+    "watch:workbuddy": "node workers/workbuddy_acp_watcher.js",
+    "watch:workbuddy:capture": "node workers/workbuddy_acp_watcher.js --capture=acp_capture.log",
+    "watch:workbuddy:uia": "python workers/workbuddy_watcher.py"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.peek.ai-task-notifier",
+    "productName": "Peek",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "scripts/**/*",
+      "assets/**/*",
+      "!workers/**",
+      "!probe_output.txt",
+      "!notifier.log",
+      "!**/*.md"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.ico",
+      "artifactName": "Peek-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Peek-${version}.exe"
+    }
+  }
+}
