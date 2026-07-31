@@ -10,4 +10,8 @@ contextBridge.exposeInMainWorld('notifier', {
   setHover: (hovering) => ipcRenderer.send('capsule:hover', hovering),
   setMouseRegion: (has) => ipcRenderer.send('capsule:mouse-region', has),
   clickCapsule: (evt) => ipcRenderer.send('capsule:click', evt),
+  claudeStatus: () => ipcRenderer.invoke('claude:status'),
+  claudeConnect: () => ipcRenderer.invoke('claude:connect'),
+  claudeDisconnect: () => ipcRenderer.invoke('claude:disconnect'),
+  claudeTest: () => ipcRenderer.send('claude:test'),
 });

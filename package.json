@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable --x64",
+    "dist": "electron-builder --win nsis --x64",
     "watch:workbuddy": "node workers/workbuddy_acp_watcher.js",
     "watch:workbuddy:capture": "node workers/workbuddy_acp_watcher.js --capture=acp_capture.log",
     "watch:workbuddy:uia": "python workers/workbuddy_watcher.py"
@@ -32,12 +32,18 @@
       "!**/*.md"
     ],
     "win": {
-      "target": "portable",
+      "target": "nsis",
       "icon": "assets/icon.ico",
-      "artifactName": "Peek-${version}.exe"
+      "artifactName": "Peek-Setup-${version}.exe"
     },
-    "portable": {
-      "artifactName": "Peek-${version}.exe"
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Peek",
+      "artifactName": "Peek-Setup-${version}.exe"
     }
   }
 }

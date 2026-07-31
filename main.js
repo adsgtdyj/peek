@@ -16,6 +16,7 @@ const TRANSLATE_CACHE_FILE = path.join(os.homedir(), '.peek', 'title_translation
 
 let notifyWins = [];
 let historyWin = null;
+let settingsWin = null;
 let tray = null;
 const history = [];
 let translationCache = loadTranslationCache();
@@ -225,9 +226,28 @@ function createHistoryWindow() {
   });
 }
 
+function createSettingsWindow() {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show();
+    settingsWin.focus();
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 520,
+    height: 480,
+    title: '设置 / 接入 Claude',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+    },
+  });
+  settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
+  settingsWin.on('closed', () => (settingsWin = null));
+}
+
 function isAutoLaunchEnabled() {
   if (process.platform !== 'win32') return false;
-  return app.getLoginItemSettings({ path: process.execPath }).openAtLogin;
+  return app.getLoginItemSettings({ path: process.execPath, args: ['--autostart'] }).openAtLogin;
 }
 
 function setAutoLaunch(enabled) {
@@ -243,6 +263,7 @@ function rebuildTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      { label: '接入claude', click: () => createSettingsWindow() },
       { label: '查看历史', click: () => createHistoryWindow() },
       {
         label: '开机启动',
@@ -251,6 +272,11 @@ function rebuildTrayMenu() {
         click: (item) => {
           setAutoLaunch(item.checked);
           rebuildTrayMenu();
+          pushEvent({
+            source: 'Peek',
+            task: item.checked ? '开机自启 已开启' : '开机自启 已关闭',
+            status: item.checked ? 'completed' : 'info',
+          });
         },
       },
       { type: 'separator' },
@@ -414,14 +440,165 @@ function focusApp(appHint) {
   );
 }
 
+// ===== Claude Code 一键接入 =====
+const CLAUDE_HOOK_BUNDLED = path.join(__dirname, 'scripts', 'claude_hook.js');
+const PEEK_DIR = path.join(os.homedir(), '.peek');
+const CLAUDE_HOOK_INSTALLED = path.join(PEEK_DIR, 'claude_hook.js');
+const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
+const CLAUDE_EVENTS = ['Stop', 'Notification'];
+const FIRST_RUN_FLAG = path.join(PEEK_DIR, 'first-run.done');
+
+function ensurePeekDir() {
+  if (!fs.existsSync(PEEK_DIR)) fs.mkdirSync(PEEK_DIR, { recursive: true });
+}
+
+function extractClaudeHook() {
+  ensurePeekDir();
+  const src = fs.readFileSync(CLAUDE_HOOK_BUNDLED);
+  fs.writeFileSync(CLAUDE_HOOK_INSTALLED, src);
+}
+
+function readClaudeSettings() {
+  if (!fs.existsSync(CLAUDE_SETTINGS_PATH)) return {};
+  const raw = fs.readFileSync(CLAUDE_SETTINGS_PATH, 'utf8');
+  return JSON.parse(raw);
+}
+
+function writeClaudeSettingsWithBackup(obj) {
+  const dir = path.dirname(CLAUDE_SETTINGS_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (fs.existsSync(CLAUDE_SETTINGS_PATH)) {
+    fs.copyFileSync(CLAUDE_SETTINGS_PATH, `${CLAUDE_SETTINGS_PATH}.peek-backup-${Date.now()}`);
+  }
+  fs.writeFileSync(CLAUDE_SETTINGS_PATH, JSON.stringify(obj, null, 2));
+}
+
+function hookRefersPeek(h) {
+  return h && typeof h.command === 'string' && h.command.includes('claude_hook.js');
+}
+
+function isClaudeConnected() {
+  try {
+    const obj = readClaudeSettings();
+    const hooks = obj.hooks || {};
+    for (const ev of CLAUDE_EVENTS) {
+      for (const entry of hooks[ev] || []) {
+        for (const h of entry.hooks || []) {
+          if (hookRefersPeek(h)) return true;
+        }
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+function claudeConnect() {
+  extractClaudeHook();
+  const obj = readClaudeSettings();
+  if (!obj.hooks) obj.hooks = {};
+  const hookCmd = `node "${CLAUDE_HOOK_INSTALLED}"`;
+  for (const ev of CLAUDE_EVENTS) {
+    if (!Array.isArray(obj.hooks[ev])) obj.hooks[ev] = [];
+    let entry = obj.hooks[ev].find((e) => e && e.matcher === '');
+    if (!entry) {
+      entry = { matcher: '', hooks: [] };
+      obj.hooks[ev].push(entry);
+    }
+    if (!Array.isArray(entry.hooks)) entry.hooks = [];
+    const existing = entry.hooks.find(hookRefersPeek);
+    if (existing) {
+      existing.command = hookCmd;
+    } else {
+      entry.hooks.push({ type: 'command', command: hookCmd });
+    }
+  }
+  writeClaudeSettingsWithBackup(obj);
+  return { ok: true, hookPath: CLAUDE_HOOK_INSTALLED };
+}
+
+function claudeDisconnect() {
+  const obj = readClaudeSettings();
+  if (!obj.hooks) return { ok: true, removed: 0 };
+  let removed = 0;
+  for (const ev of CLAUDE_EVENTS) {
+    if (!Array.isArray(obj.hooks[ev])) continue;
+    for (const entry of obj.hooks[ev]) {
+      if (!entry || !Array.isArray(entry.hooks)) continue;
+      const before = entry.hooks.length;
+      entry.hooks = entry.hooks.filter((h) => !hookRefersPeek(h));
+      removed += before - entry.hooks.length;
+    }
+    obj.hooks[ev] = obj.hooks[ev].filter((e) => e && Array.isArray(e.hooks) && e.hooks.length > 0);
+    if (obj.hooks[ev].length === 0) delete obj.hooks[ev];
+  }
+  writeClaudeSettingsWithBackup(obj);
+  return { ok: true, removed };
+}
+
+ipcMain.handle('claude:status', () => ({
+  connected: isClaudeConnected(),
+  hookPath: fs.existsSync(CLAUDE_HOOK_INSTALLED) ? CLAUDE_HOOK_INSTALLED : null,
+}));
+
+ipcMain.handle('claude:connect', () => {
+  try {
+    const r = claudeConnect();
+    pushEvent({ source: 'Peek', task: 'Claude Code 已接入', status: 'completed' });
+    return r;
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('claude:disconnect', () => {
+  try {
+    const r = claudeDisconnect();
+    pushEvent({ source: 'Peek', task: 'Claude Code 已取消接入', status: 'info' });
+    return r;
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.on('claude:test', () => {
+  pushEvent({
+    source: 'Claude Code',
+    task: '测试通知 · 接入已通',
+    status: 'waiting',
+    sourceApp: 'WindowsTerminal',
+    message: '这是 Peek 发出的测试通知',
+  });
+});
+
 app.whenReady().then(() => {
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
+  Menu.setApplicationMenu(null);
   rebuildNotifyWindows();
   createTray();
   startHttpServer();
+
+  if (!process.argv.includes('--autostart')) {
+    setTimeout(() => {
+      pushEvent({ source: 'Peek', task: 'Peek 已就绪', status: 'completed' });
+    }, 1200);
+  }
+
+  if (isClaudeConnected()) {
+    try { extractClaudeHook(); } catch (e) {
+      console.warn('[notifier] refresh claude hook failed:', e.message);
+    }
+  } else if (!fs.existsSync(FIRST_RUN_FLAG)) {
+    setTimeout(() => createSettingsWindow(), 1500);
+  }
+  try {
+    ensurePeekDir();
+    fs.writeFileSync(FIRST_RUN_FLAG, String(Date.now()));
+  } catch (e) {}
 
   screen.on('display-added', () => rebuildNotifyWindows());
   screen.on('display-removed', () => rebuildNotifyWindows());

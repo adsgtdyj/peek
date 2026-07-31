@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>设置 / 接入 Claude</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: #f5f5f7;
+    color: #1c1c1e;
+    padding: 24px;
+  }
+  h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: #6e6e73;
+    letter-spacing: 0.3px;
+    margin-bottom: 18px;
+    text-transform: uppercase;
+  }
+  .card {
+    background: #fff;
+    padding: 16px 18px;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .label { font-size: 13px; color: #6e6e73; flex-shrink: 0; }
+  .status {
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #c7c7cc;
+  }
+  .status.connected { color: #22c55e; }
+  .status.connected .dot { background: #22c55e; }
+  .status.disconnected { color: #86868b; }
+  .btns { display: flex; gap: 10px; margin-top: 4px; }
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: #007aff;
+    color: #fff;
+    transition: opacity 0.15s;
+  }
+  button:hover { opacity: 0.9; }
+  button:disabled { background: #c7c7cc; cursor: not-allowed; }
+  button.secondary { background: #e5e5ea; color: #1c1c1e; }
+  .hint {
+    font-size: 12px;
+    color: #86868b;
+    line-height: 1.6;
+    margin-top: 14px;
+  }
+  .hint code {
+    background: #f0f0f2;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: #42424a;
+  }
+  .msg {
+    margin-top: 14px;
+    font-size: 12px;
+    min-height: 18px;
+    color: #6e6e73;
+  }
+  .msg.error { color: #ef4444; }
+  .msg.ok { color: #22c55e; }
+</style>
+</head>
+<body>
+<h1>接入 Claude Code</h1>
+<div class="card">
+  <div class="row">
+    <span class="label">Claude Code</span>
+    <span class="status disconnected" id="status"><span class="dot"></span><span id="statusText">检测中…</span></span>
+  </div>
+  <div class="btns">
+    <button id="toggleBtn" disabled>接入 Claude Code</button>
+    <button id="testBtn" class="secondary" disabled>发送测试通知</button>
+  </div>
+  <div class="hint">
+    接入会修改 <code>~/.claude/settings.json</code> 的 Stop / Notification hook(自动备份),并把 hook 脚本释放到 <code>~/.peek/claude_hook.js</code>。
+    需要机器已安装 <code>node</code>。
+  </div>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+  const statusEl = document.getElementById('status');
+  const statusText = document.getElementById('statusText');
+  const toggleBtn = document.getElementById('toggleBtn');
+  const testBtn = document.getElementById('testBtn');
+  const msgEl = document.getElementById('msg');
+
+  function setMsg(text, kind) {
+    msgEl.textContent = text || '';
+    msgEl.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+
+  function renderStatus(connected) {
+    statusEl.className = 'status ' + (connected ? 'connected' : 'disconnected');
+    statusText.textContent = connected ? '已接入' : '未接入';
+    toggleBtn.textContent = connected ? '取消接入' : '接入 Claude Code';
+    toggleBtn.disabled = false;
+    testBtn.disabled = !connected;
+  }
+
+  async function refresh() {
+    try {
+      const r = await window.notifier.claudeStatus();
+      renderStatus(r.connected);
+    } catch (e) {
+      setMsg('状态读取失败: ' + e.message, 'error');
+    }
+  }
+
+  toggleBtn.addEventListener('click', async () => {
+    toggleBtn.disabled = true;
+    setMsg('处理中…');
+    try {
+      const status = await window.notifier.claudeStatus();
+      const r = status.connected
+        ? await window.notifier.claudeDisconnect()
+        : await window.notifier.claudeConnect();
+      if (r.ok === false) {
+        setMsg('失败: ' + (r.error || '未知错误'), 'error');
+      } else {
+        setMsg(status.connected ? '已取消接入' : '已接入,新会话结束时 Peek 会弹出通知', 'ok');
+      }
+    } catch (e) {
+      setMsg('失败: ' + e.message, 'error');
+    }
+    refresh();
+  });
+
+  testBtn.addEventListener('click', () => {
+    window.notifier.claudeTest();
+    setMsg('已发送测试通知,看顶部胶囊', 'ok');
+  });
+
+  refresh();
+</script>
+</body>
+</html>
