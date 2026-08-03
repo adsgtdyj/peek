@@ -1,166 +1,119 @@
-# AI Task Notifier
+# Peek
 
-顶部胶囊状弱通知，汇总 Claude Code 和 WorkBuddy 的任务状态变化，避免频繁切窗漏消息。
+顶部磨砂玻璃胶囊通知,把 Claude Code 的任务状态变化(完成 / 需操作)以不打断的方式呈现。多会话、多项目并行时不用切窗看进度。
 
 ## 效果
 
-- 屏幕顶部居中，磨砂玻璃胶囊，从上滑入，6 秒后淡出
-- 三种状态色带：完成（绿）/ 需操作（黄）/ 出错（红）
-- 多条通知向下堆叠，悬停暂停淡出，点击直接切到对应应用
-- 系统托盘常驻，右键或点击可查看最近 50 条历史
+- 屏幕顶部居中磨砂胶囊,滑入 -> 6 秒淡出(需操作状态 15 秒,可悬停暂停)
+- 三种状态色带:完成(绿)/ 需操作(黄)/ 出错(红)/ 通知(蓝)
+- 多条堆叠、悬停暂停、点击切到对应窗口
+- 多显示器:每个屏顶部各开一个胶囊窗口
+- 系统托盘常驻,查看最近 50 条历史
 
-## 项目结构
+完成(绿):
 
-```
-ai-task-notifier/
-├── package.json
-├── main.js                     # Electron 主进程 + 本地 HTTP 服务
-├── preload.js
-├── renderer/
-│   ├── index.html              # 胶囊通知窗口
-│   └── history.html            # 历史窗口
-├── assets/tray.png
-├── workers/
-│   └── workbuddy_watcher.py    # WorkBuddy UIA 轮询
-└── scripts/
-    ├── probe_workbuddy.py      # 首次运行：探测 WorkBuddy UI 结构
-    ├── claude_hook.js          # Claude Code hook 接入
-    └── test_notify.js          # 手动测试通知效果
-```
+![完成](assets/screenshots/01-completed.png)
 
-## 首次安装
+需操作(黄,15 秒,带脉冲点):
 
-### 1. Node 依赖
+![需操作](assets/screenshots/02-waiting.png)
 
-```bash
-cd D:/软件/cursor/任务文件/ai-task-notifier
-npm install
-```
+出错(红):
 
-### 2. Python 依赖（用于监听 WorkBuddy）
+![出错](assets/screenshots/03-error.png)
 
-需要 Python 3.9+：
+通知(蓝):
 
-```bash
-pip install uiautomation
-```
+![通知](assets/screenshots/04-info.png)
 
-如果本机没有独立 Python，可以直接用 WorkBuddy 自带的：
+多条堆叠:
 
-```
-C:\Users\admin\.workbuddy\binaries\python\versions\3.13.12\python.exe -m pip install uiautomation
-```
+![堆叠](assets/screenshots/05-stack.png)
 
-## 启动
+## 下载安装
 
-### 启动通知服务本体
+去 [Releases](https://github.com/adsgtdyj/peek/releases) 下载最新 `Peek-Setup-x.x.x.exe`,双击安装。
 
-```bash
-npm start
-```
+- perUser 安装(免 UAC 管理员权限)
+- 可选安装目录
+- 自动创建桌面 + 开始菜单快捷方式
 
-启动后：
-- 系统托盘会出现一个圆点图标
-- 本地 HTTP 服务监听 `http://127.0.0.1:47823`
-- 命令行留窗即可（用来看日志），后续可做成开机自启
+## 接入 Claude Code
 
-### 测试通知效果
+1. 启动 Peek(托盘出现图标,顶部弹「Peek 已就绪」胶囊)。
+2. 右键托盘 -> 「接入claude」。
+3. 点「接入 Claude Code」按钮。
+4. 点「发送测试通知」验证。
 
-```bash
-node scripts/test_notify.js
-```
+接入会自动:
+- 释放 hook 副本到 `~/.peek/claude_hook.js`(绕开 asar 限制,不依赖安装路径)
+- 安全合并 `~/.claude/settings.json` 的 Stop / Notification hook(写入前自动备份,幂等,JSON 损坏时拒绝覆盖不破坏原文件)
+- 旧版本 dev 路径 hook 会自动迁移到新路径
 
-会连续发 4 条测试通知，验证胶囊展示、堆叠、点击是否正常。
+取消接入会精确移除 Peek 注册的 hook,其他 hook(如提示音)原样保留。
 
-### 启动 WorkBuddy 监听（另开一个终端）
+## 依赖
 
-```bash
-npm run watch:workbuddy
-```
+- 已安装 [Claude Code](https://claude.com/claude-code)
+- 机器有 `node` 在 PATH(hook 脚本用 node 跑,外部进程读不进 asar)
 
-或直接：
+## 自启与托盘
 
-```bash
-python workers/workbuddy_watcher.py
-```
+- 右键托盘 -> 「开机启动」可切换是否开机自启(切换后有胶囊即时确认)
+- 点击托盘图标打开通知历史
+- 右键 -> 「接入claude」打开设置窗
+- 右键 -> 「退出」完全退出
 
-**首次运行前先探测**：由于 WorkBuddy UI 结构未知，先跑一次探测：
+## HTTP 事件接口(给第三方工具用)
 
-```bash
-python scripts/probe_workbuddy.py > probe_output.txt
-```
-
-打开 `probe_output.txt` 检查任务列表结构，必要时调整 `workers/workbuddy_watcher.py` 的启发式规则。
-
-## Claude Code 接入
-
-编辑 `~/.claude/settings.json`（Windows 上是 `C:\Users\admin\.claude\settings.json`），添加 hooks：
-
-```json
-{
-  "hooks": {
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node D:\\软件\\cursor\\任务文件\\ai-task-notifier\\scripts\\claude_hook.js"
-          }
-        ]
-      }
-    ],
-    "Notification": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node D:\\软件\\cursor\\任务文件\\ai-task-notifier\\scripts\\claude_hook.js"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-Claude Code 会在会话完成 / 需要授权时，把事件通过 stdin 传给 `claude_hook.js`，脚本把事件转成通知。
-
-任务名默认取当前工作目录的目录名（如 `habit-cloud-pwa`），可以据此区分不同 Claude 会话。
-
-## HTTP 事件接口
-
-第三方工具也可以直接向 notifier 上报事件：
+任意脚本 / 工具都可以 POST 到本地端口上报事件:
 
 ```
 POST http://127.0.0.1:47823/event
 Content-Type: application/json
 
 {
-  "source": "任意工具名",
+  "source": "工具名",
   "task": "任务名称",
   "status": "completed" | "waiting" | "error" | "info",
-  "sourceApp": "可选：进程名或窗口标题片段，用于点击切窗",
-  "message": "可选：附加消息"
+  "sourceApp": "可选:进程名或窗口标题片段,点击胶囊时切到该窗口",
+  "message": "可选:附加消息"
 }
 ```
 
-## 开机自启（Windows）
+健康检查:`GET http://127.0.0.1:47823/ping` 返回 `{"ok":true,"version":"0.1.0"}`。
 
-后续可以做，但当前先手动 `npm start`。
+## 已知限制
 
-要开机自启的最简方案：把下面的 `start-notifier.vbs` 放进 `Win+R` → `shell:startup` 打开的启动文件夹：
+- **Stop 被打断不发**:Claude Code 会话被 ESC 或崩溃打断时 Stop hook 不触发(hook 层兜不住),可在 `~/.peek/hook.log` 事后查漏。
+- **反问检测是启发式**:靠末尾问号 / "请X" 语气判断,陈述式提问可能漏判。
+- **英文任务名翻译**:当前依赖作者 ARK key,后续会改为用户自填邀请码走中转。
+- **仅 Windows**:暂无 macOS / Linux 版本。
 
-```vbs
-Set ws = CreateObject("WScript.Shell")
-ws.CurrentDirectory = "D:\软件\cursor\任务文件\ai-task-notifier"
-ws.Run "cmd /c npm start", 0, False
+## 项目结构
+
+```
+ai-task-notifier/
+├── main.js                # Electron 主进程 + HTTP 服务 + Claude 接入逻辑
+├── preload.js
+├── renderer/
+│   ├── index.html         # 胶囊通知窗口(顶部)
+│   ├── history.html       # 历史窗口
+│   └── settings.html      # 接入/设置窗
+├── scripts/
+│   ├── claude_hook.js      # Claude Code hook(会被释放到 ~/.peek/)
+│   └── test_notify.js     # 手动发测试通知
+└── assets/                # 图标
 ```
 
-## 常见问题
+## 从源码构建
 
-- **托盘没有图标**：`assets/tray.png` 缺失时会用内置数据 URL 兜底。
-- **胶囊不出现**：确认 notifier 已启动，然后 `curl http://127.0.0.1:47823/ping` 应返回 `{"ok":true}`。
-- **WorkBuddy 探测不到任务列表**：把 `probe_output.txt` 内容发给我调整规则。
-- **Claude hook 无反应**：检查 `~/.claude/settings.json` 语法，`claude_hook.js` 路径要用双反斜杠。
+```bash
+npm install
+npm start              # 开发模式
+npm run dist           # 出 NSIS 安装包到 dist/Peek-Setup-x.x.x.exe
+```
+
+## License
+
+MIT

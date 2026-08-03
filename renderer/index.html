@@ -205,8 +205,16 @@
   const DEFAULT_DURATION_MS = 6000;
   const WAITING_DURATION_MS = 15000;
 
+  const hovered = new Set();
+
   function updateMouseRegion() {
     window.notifier.setMouseRegion(capsules.size > 0);
+  }
+
+  // 悬停状态必须集中管理:胶囊在鼠标下被移除时浏览器不补发 mouseleave,
+  // 若只在 mouseleave 里释放,主进程会永久停在“不穿透”,整窗变成吞点击的遮罩。
+  function syncHover() {
+    window.notifier.setHover(hovered.size > 0);
   }
 
   function render(evt) {
@@ -227,6 +235,8 @@
     `;
 
     const remove = () => {
+      hovered.delete(el);
+      syncHover();
       el.classList.add('leaving');
       setTimeout(() => {
         el.remove();
@@ -239,12 +249,14 @@
     let timer = setTimeout(remove, duration + 60);
 
     el.addEventListener('mouseenter', () => {
-      window.notifier.setHover(true);
+      hovered.add(el);
+      syncHover();
       el.classList.add('paused');
       clearTimeout(timer);
     });
     el.addEventListener('mouseleave', () => {
-      window.notifier.setHover(false);
+      hovered.delete(el);
+      syncHover();
       el.classList.remove('paused');
       timer = setTimeout(remove, duration + 60);
     });

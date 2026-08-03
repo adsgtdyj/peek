@@ -180,6 +180,8 @@ function createNotifyWindowFor(display) {
 function rebuildNotifyWindows() {
   for (const win of notifyWins) {
     if (!win.isDestroyed()) {
+      hoveringWins.delete(win.id);
+      stopHoverWatchdog(win.id);
       try { win.close(); } catch (e) {}
     }
   }
@@ -379,20 +381,63 @@ function startHttpServer() {
   });
 }
 
+const hoverWatchdogs = new Map();
+const hoveringWins = new Set();
+
+function setPassthrough(win, passthrough) {
+  win.setIgnoreMouseEvents(passthrough, { forward: true });
+}
+
+// 兜底:渲染层若漏发 mouseleave(胶囊在光标下被移除时浏览器不补发),
+// 靠光标是否还在窗口内强制恢复穿透,避免整窗变成吞点击的遮罩。
+function stopHoverWatchdog(winId) {
+  const t = hoverWatchdogs.get(winId);
+  if (t) {
+    clearInterval(t);
+    hoverWatchdogs.delete(winId);
+  }
+}
+
+function startHoverWatchdog(win) {
+  stopHoverWatchdog(win.id);
+  const timer = setInterval(() => {
+    if (win.isDestroyed()) {
+      hoveringWins.delete(win.id);
+      stopHoverWatchdog(win.id);
+      return;
+    }
+    const p = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    const inside = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+    if (!inside) {
+      hoveringWins.delete(win.id);
+      setPassthrough(win, true);
+      stopHoverWatchdog(win.id);
+    }
+  }, 400);
+  hoverWatchdogs.set(win.id, timer);
+}
+
 ipcMain.on('capsule:hover', (e, hovering) => {
   const win = getNotifyWinByWebContents(e.sender);
   if (!win || win.isDestroyed()) return;
-  win.setIgnoreMouseEvents(!hovering, { forward: true });
+  if (hovering) {
+    hoveringWins.add(win.id);
+    setPassthrough(win, false);
+    startHoverWatchdog(win);
+  } else {
+    hoveringWins.delete(win.id);
+    setPassthrough(win, true);
+    stopHoverWatchdog(win.id);
+  }
 });
 
-ipcMain.on('capsule:mouse-region', (e, hasCapsules) => {
+ipcMain.on('capsule:mouse-region', (e, _hasCapsules) => {
   const win = getNotifyWinByWebContents(e.sender);
   if (!win || win.isDestroyed()) return;
-  if (!hasCapsules) {
-    win.setIgnoreMouseEvents(true, { forward: true });
-  } else {
-    win.setIgnoreMouseEvents(false, { forward: true });
-  }
+  // 默认点击穿透;胶囊本身的 mouseenter 会切到不穿透让胶囊可点。
+  // 不能因为有胶囊就把整窗设成不穿透,那会吞掉窗口区域内其他应用的点击。
+  setPassthrough(win, !hoveringWins.has(win.id));
 });
 
 ipcMain.on('capsule:click', (_e, evt) => {
