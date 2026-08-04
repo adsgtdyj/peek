@@ -1,14 +1,11 @@
 {
   "name": "ai-task-notifier",
-  "version": "0.1.0",
-  "description": "顶部胶囊通知：监听 Claude Code 和 WorkBuddy 的任务状态变化",
+  "version": "0.1.1",
+  "description": "顶部胶囊通知：把 Claude Code 的任务状态变化以不打断的方式呈现",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64",
-    "watch:workbuddy": "node workers/workbuddy_acp_watcher.js",
-    "watch:workbuddy:capture": "node workers/workbuddy_acp_watcher.js --capture=acp_capture.log",
-    "watch:workbuddy:uia": "python workers/workbuddy_watcher.py"
+    "dist": "electron-builder --win nsis --x64"
   },
   "author": "",
   "license": "MIT",

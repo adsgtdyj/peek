@@ -7,9 +7,9 @@ const http = require('http');
 
 const events = [
   { source: 'Claude Code', task: '修复登录 bug', status: 'completed', sourceApp: 'WindowsTerminal' },
-  { source: 'WorkBuddy', task: '生成周报草稿', status: 'waiting', sourceApp: 'WorkBuddy' },
+  { source: '周报机器人', task: '生成周报草稿', status: 'waiting', sourceApp: '周报机器人' },
   { source: 'Claude Code', task: '数据清洗脚本', status: 'error', sourceApp: 'WindowsTerminal' },
-  { source: 'WorkBuddy', task: '重构组件树', status: 'completed', sourceApp: 'WorkBuddy' },
+  { source: '周报机器人', task: '重构组件树', status: 'completed', sourceApp: '周报机器人' },
 ];
 
 async function send(evt, delay) {

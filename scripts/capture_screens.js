@@ -51,7 +51,7 @@ const STACK_BAND = 320;
   await sleep(7000); // 等淡出
 
   // 2. 需操作状态(黄色,15 秒)
-  await sendEvent({ source: 'WorkBuddy', task: '生成周报草稿', status: 'waiting', sourceApp: 'WorkBuddy' });
+  await sendEvent({ source: '周报机器人', task: '生成周报草稿', status: 'waiting', sourceApp: '周报机器人' });
   await sleep(1500);
   capture('02-waiting.png', 0, BAND);
 
@@ -74,7 +74,7 @@ const STACK_BAND = 320;
   // 5. 多条堆叠(几乎同时)
   await sendEvent({ source: 'Claude Code', task: '修复登录 bug', status: 'completed', sourceApp: 'WindowsTerminal' });
   await sleep(300);
-  await sendEvent({ source: 'WorkBuddy', task: '生成周报草稿', status: 'waiting', sourceApp: 'WorkBuddy' });
+  await sendEvent({ source: '周报机器人', task: '生成周报草稿', status: 'waiting', sourceApp: '周报机器人' });
   await sleep(300);
   await sendEvent({ source: 'Claude Code', task: '数据清洗脚本', status: 'error', sourceApp: 'WindowsTerminal' });
   await sleep(300);
