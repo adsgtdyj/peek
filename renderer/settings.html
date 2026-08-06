@@ -2,108 +2,235 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>设置 / 接入 Claude</title>
+<title>设置</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
     background: #f5f5f7;
     color: #1c1c1e;
-    padding: 24px;
+    padding: 22px 24px 28px;
+    font-size: 13px;
   }
   h1 {
-    font-size: 15px;
+    font-size: 12px;
     font-weight: 600;
-    color: #6e6e73;
-    letter-spacing: 0.3px;
-    margin-bottom: 18px;
+    color: #86868b;
+    letter-spacing: 0.6px;
+    margin-bottom: 14px;
     text-transform: uppercase;
   }
+
   .card {
     background: #fff;
     padding: 16px 18px;
     border-radius: 12px;
     box-shadow: 0 1px 2px rgba(0,0,0,0.04);
   }
-  .row {
+  .card + .card { margin-top: 12px; }
+
+  .card-head {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 14px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
   }
-  .label { font-size: 13px; color: #6e6e73; flex-shrink: 0; }
-  .status {
-    font-size: 14px;
+  .card-title { font-size: 14px; font-weight: 600; }
+  .card-desc {
+    font-size: 12px;
+    color: #86868b;
+    line-height: 1.5;
+    margin-top: 5px;
+  }
+
+  .badge {
+    font-size: 11px;
     font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .badge.on    { background: #dcfce7; color: #15803d; }
+  .badge.off   { background: #f0f0f2; color: #86868b; }
+  .badge.ark   { background: #e0f2fe; color: #0369a1; }
+  .badge.relay { background: #fef3c7; color: #92400e; }
+
+  .actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 14px;
+    margin-top: 14px;
   }
-  .status .dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    background: #c7c7cc;
-  }
-  .status.connected { color: #22c55e; }
-  .status.connected .dot { background: #22c55e; }
-  .status.disconnected { color: #86868b; }
-  .btns { display: flex; gap: 10px; margin-top: 4px; }
   button {
     font-family: inherit;
     font-size: 13px;
-    padding: 8px 16px;
     border: none;
     border-radius: 8px;
     cursor: pointer;
-    background: #007aff;
-    color: #fff;
     transition: opacity 0.15s;
   }
-  button:hover { opacity: 0.9; }
-  button:disabled { background: #c7c7cc; cursor: not-allowed; }
-  button.secondary { background: #e5e5ea; color: #1c1c1e; }
-  .hint {
-    font-size: 12px;
-    color: #86868b;
-    line-height: 1.6;
-    margin-top: 14px;
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    padding: 8px 18px;
+    background: #007aff;
+    color: #fff;
+    font-weight: 500;
   }
-  .hint code {
+  .btn-link {
+    padding: 4px 0;
+    background: none;
+    color: #007aff;
+  }
+
+  /* 分段选择器 */
+  .seg {
+    display: inline-flex;
     background: #f0f0f2;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 11px;
-    color: #42424a;
-  }
-  .msg {
+    border-radius: 8px;
+    padding: 2px;
     margin-top: 14px;
+  }
+  .seg button {
+    padding: 6px 16px;
+    background: none;
+    color: #6e6e73;
+    border-radius: 6px;
     font-size: 12px;
-    min-height: 18px;
+  }
+  .seg button.active {
+    background: #fff;
+    color: #1c1c1e;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  /* 折叠区 */
+  details { margin-top: 14px; }
+  details > summary {
+    font-size: 12px;
+    color: #007aff;
+    cursor: pointer;
+    list-style: none;
+    padding: 2px 0;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: '▸ '; font-size: 10px; }
+  details[open] > summary::before { content: '▾ '; }
+  .fold-body {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #f0f0f2;
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .field label {
+    font-size: 12px;
+    color: #6e6e73;
+    width: 56px;
+    flex-shrink: 0;
+  }
+  input {
+    font-family: inherit;
+    font-size: 12px;
+    padding: 7px 10px;
+    border: 1px solid #e0e0e4;
+    border-radius: 6px;
+    flex: 1;
+    background: #fafafa;
+  }
+  input:focus { outline: none; border-color: #007aff; background: #fff; }
+
+  .note {
+    font-size: 11px;
+    color: #a1a1a6;
+    line-height: 1.6;
+  }
+  .note code {
+    background: #f5f5f7;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 10px;
     color: #6e6e73;
   }
+
+  .msg {
+    margin-top: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    min-height: 0;
+    color: #6e6e73;
+  }
+  .msg:empty { margin-top: 0; }
   .msg.error { color: #ef4444; }
-  .msg.ok { color: #22c55e; }
+  .msg.ok { color: #15803d; }
 </style>
 </head>
 <body>
-<h1>接入 Claude Code</h1>
+<h1>设置</h1>
+
 <div class="card">
-  <div class="row">
-    <span class="label">Claude Code</span>
-    <span class="status disconnected" id="status"><span class="dot"></span><span id="statusText">检测中…</span></span>
+  <div class="card-head">
+    <span class="card-title">Claude Code 通知接入</span>
+    <span class="badge off" id="claudeBadge">检测中</span>
   </div>
-  <div class="btns">
-    <button id="toggleBtn" disabled>接入 Claude Code</button>
-    <button id="testBtn" class="secondary" disabled>发送测试通知</button>
-  </div>
-  <div class="hint">
-    接入会修改 <code>~/.claude/settings.json</code> 的 Stop / Notification hook(自动备份),并把 hook 脚本释放到 <code>~/.peek/claude_hook.js</code>。
-    需要机器已安装 <code>node</code>。
+  <div class="card-desc">Claude Code 任务完成或需要你操作时，屏幕顶部弹出胶囊提醒。</div>
+
+  <div class="actions">
+    <button class="btn-primary" id="toggleBtn" disabled>接入 Claude Code</button>
+    <button class="btn-link" id="testBtn" disabled>发送测试通知</button>
   </div>
   <div class="msg" id="msg"></div>
+
+  <details>
+    <summary>它改了什么</summary>
+    <div class="fold-body note">
+      在 <code>~/.claude/settings.json</code> 的 Stop / Notification hook 里追加一条 Peek 的命令（改前自动备份），
+      并把 hook 脚本释放到 <code>~/.peek/claude_hook.js</code>。取消接入只移除这一条，其余配置不动。需要机器已安装 <code>node</code>。
+    </div>
+  </details>
 </div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">任务名翻译</span>
+    <span class="badge off" id="modeBadge">检测中</span>
+  </div>
+  <div class="card-desc">英文任务标题自动转成中文显示，不影响通知本身。</div>
+
+  <div class="seg" id="seg" style="display:none">
+    <button id="segArk">火山方舟直连</button>
+    <button id="segRelay">中转服务</button>
+  </div>
+
+  <details id="relayFold">
+    <summary>中转配置</summary>
+    <div class="fold-body">
+      <div class="field">
+        <label for="relayUrl">中转地址</label>
+        <input id="relayUrl" type="text" placeholder="http://127.0.0.1:8000">
+      </div>
+      <div class="field">
+        <label for="inviteCode">邀请码</label>
+        <input id="inviteCode" type="text" placeholder="PK-XXXXXX">
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn-primary" id="relaySaveBtn">保存</button>
+        <button class="btn-link" id="relayTestBtn">测试翻译</button>
+      </div>
+    </div>
+  </details>
+  <div class="msg" id="relayMsg"></div>
+</div>
+
 <script>
-  const statusEl = document.getElementById('status');
-  const statusText = document.getElementById('statusText');
+  const claudeBadge = document.getElementById('claudeBadge');
   const toggleBtn = document.getElementById('toggleBtn');
   const testBtn = document.getElementById('testBtn');
   const msgEl = document.getElementById('msg');
@@ -114,8 +241,8 @@
   }
 
   function renderStatus(connected) {
-    statusEl.className = 'status ' + (connected ? 'connected' : 'disconnected');
-    statusText.textContent = connected ? '已接入' : '未接入';
+    claudeBadge.className = 'badge ' + (connected ? 'on' : 'off');
+    claudeBadge.textContent = connected ? '已接入' : '未接入';
     toggleBtn.textContent = connected ? '取消接入' : '接入 Claude Code';
     toggleBtn.disabled = false;
     testBtn.disabled = !connected;
@@ -123,8 +250,7 @@
 
   async function refresh() {
     try {
-      const r = await window.notifier.claudeStatus();
-      renderStatus(r.connected);
+      renderStatus((await window.notifier.claudeStatus()).connected);
     } catch (e) {
       setMsg('状态读取失败: ' + e.message, 'error');
     }
@@ -141,7 +267,7 @@
       if (r.ok === false) {
         setMsg('失败: ' + (r.error || '未知错误'), 'error');
       } else {
-        setMsg(status.connected ? '已取消接入' : '已接入,新会话结束时 Peek 会弹出通知', 'ok');
+        setMsg(status.connected ? '已取消接入' : '已接入，新会话结束时会弹出通知', 'ok');
       }
     } catch (e) {
       setMsg('失败: ' + e.message, 'error');
@@ -151,10 +277,106 @@
 
   testBtn.addEventListener('click', () => {
     window.notifier.claudeTest();
-    setMsg('已发送测试通知,看顶部胶囊', 'ok');
+    setMsg('已发送，看屏幕顶部', 'ok');
   });
 
   refresh();
+
+  const modeBadge = document.getElementById('modeBadge');
+  const seg = document.getElementById('seg');
+  const segArk = document.getElementById('segArk');
+  const segRelay = document.getElementById('segRelay');
+  const relayFold = document.getElementById('relayFold');
+  const relayUrlEl = document.getElementById('relayUrl');
+  const inviteCodeEl = document.getElementById('inviteCode');
+  const relaySaveBtn = document.getElementById('relaySaveBtn');
+  const relayTestBtn = document.getElementById('relayTestBtn');
+  const relayMsgEl = document.getElementById('relayMsg');
+
+  function setRelayMsg(text, kind) {
+    relayMsgEl.textContent = text || '';
+    relayMsgEl.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+
+  function renderRelay(s) {
+    if (s.activeMode === 'ark') {
+      modeBadge.className = 'badge ark';
+      modeBadge.textContent = '火山方舟直连';
+    } else if (s.activeMode === 'relay') {
+      modeBadge.className = 'badge relay';
+      modeBadge.textContent = '中转服务';
+    } else {
+      modeBadge.className = 'badge off';
+      modeBadge.textContent = '未启用';
+    }
+
+    // 只有两条路都可用时才需要选择
+    seg.style.display = (s.hasKey && s.hasRelay) ? 'inline-flex' : 'none';
+    segArk.classList.toggle('active', s.activeMode === 'ark');
+    segRelay.classList.toggle('active', s.activeMode === 'relay');
+  }
+
+  async function loadRelay(openIfEmpty) {
+    try {
+      const s = await window.notifier.relayStatus();
+      relayUrlEl.value = s.relayUrl || '';
+      inviteCodeEl.value = s.inviteCode || '';
+      renderRelay(s);
+      if (openIfEmpty && !s.hasRelay && !s.hasKey) relayFold.open = true;
+    } catch (e) {
+      setRelayMsg('读取配置失败: ' + e.message, 'error');
+    }
+  }
+
+  async function switchMode(preferRelay) {
+    segArk.disabled = segRelay.disabled = true;
+    try {
+      await window.notifier.relaySave({ preferRelay });
+      await loadRelay();
+      setRelayMsg('');
+    } catch (e) {
+      setRelayMsg('切换失败: ' + e.message, 'error');
+    }
+    segArk.disabled = segRelay.disabled = false;
+  }
+
+  segArk.addEventListener('click', () => switchMode(false));
+  segRelay.addEventListener('click', () => switchMode(true));
+
+  relaySaveBtn.addEventListener('click', async () => {
+    relaySaveBtn.disabled = true;
+    setRelayMsg('保存中…');
+    try {
+      const r = await window.notifier.relaySave({
+        relayUrl: relayUrlEl.value.trim(),
+        inviteCode: inviteCodeEl.value.trim(),
+      });
+      setRelayMsg(r.ok ? '已保存' : '保存失败', r.ok ? 'ok' : 'error');
+      if (r.ok) setTimeout(() => setRelayMsg(''), 2000);
+    } catch (e) {
+      setRelayMsg('保存失败: ' + e.message, 'error');
+    }
+    relaySaveBtn.disabled = false;
+    loadRelay();
+  });
+
+  relayTestBtn.addEventListener('click', async () => {
+    relayTestBtn.disabled = true;
+    setRelayMsg('测试中…');
+    try {
+      const r = await window.notifier.relayTest();
+      const name = r.mode === 'relay' ? '中转服务' : r.mode === 'ark' ? '火山方舟直连' : '未配置';
+      setRelayMsg(
+        r.ok ? `${name} 正常（${r.ms}ms），译文「${r.translated}」` : `${name} 失败：${r.error}`,
+        r.ok ? 'ok' : 'error',
+      );
+    } catch (e) {
+      setRelayMsg('测试失败: ' + e.message, 'error');
+    }
+    relayTestBtn.disabled = false;
+  });
+
+  loadRelay(true);
 </script>
 </body>
 </html>

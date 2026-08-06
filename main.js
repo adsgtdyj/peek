@@ -13,6 +13,31 @@ const ARK_ENDPOINT = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions'
 const ARK_MODEL = 'ep-20260604101325-f2wcq';
 const ARK_API_KEY = process.env.ARK_API_KEY || '';
 const TRANSLATE_CACHE_FILE = path.join(os.homedir(), '.peek', 'title_translations.json');
+const RELAY_CONFIG_FILE = path.join(os.homedir(), '.peek', 'relay_config.json');
+const DEFAULT_RELAY_URL = 'http://127.0.0.1:8000';
+
+function loadRelayConfig() {
+  try {
+    if (fs.existsSync(RELAY_CONFIG_FILE)) {
+      return JSON.parse(fs.readFileSync(RELAY_CONFIG_FILE, 'utf8'));
+    }
+  } catch (e) {
+    console.warn('[notifier] load relay config failed:', e.message);
+  }
+  return { relayUrl: DEFAULT_RELAY_URL, inviteCode: '' };
+}
+
+function saveRelayConfig(cfg) {
+  try {
+    const dir = path.dirname(RELAY_CONFIG_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(RELAY_CONFIG_FILE, JSON.stringify(cfg, null, 2));
+    return true;
+  } catch (e) {
+    console.warn('[notifier] save relay config failed:', e.message);
+    return false;
+  }
+}
 
 let notifyWins = [];
 let historyWin = null;
@@ -47,64 +72,85 @@ function looksLikeChinese(s) {
   return /[一-鿿]/.test(s);
 }
 
-function translateWithArk(text) {
+function translateTask(text) {
   if (inflightTranslations.has(text)) return inflightTranslations.get(text);
 
   const promise = new Promise((resolve) => {
-    if (!ARK_API_KEY) return resolve(null);
+    const cfg = loadRelayConfig();
+    const hasRelay = cfg.inviteCode && cfg.relayUrl;
 
-    const body = JSON.stringify({
-      model: ARK_MODEL,
-      messages: [
-        {
-          role: 'system',
-          content:
-            '你是任务标题翻译助手。将用户给的英文短语翻译为简洁、自然的中文（10 个汉字以内，尽量口语化，保留专有名词原文），只输出译文，不要引号、不要多余解释。',
-        },
-        { role: 'user', content: text },
-      ],
-      temperature: 0.2,
-      max_tokens: 60,
-    });
-
-    const req = https.request(
-      ARK_ENDPOINT,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${ARK_API_KEY}`,
-          'Content-Length': Buffer.byteLength(body),
-        },
-        timeout: 5000,
-      },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => {
-          try {
-            const data = Buffer.concat(chunks).toString('utf8');
-            const j = JSON.parse(data);
-            const txt = j?.choices?.[0]?.message?.content?.trim() || '';
-            resolve(txt || null);
-          } catch (e) {
-            resolve(null);
-          }
-        });
-      },
-    );
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => {
-      req.destroy();
-      resolve(null);
-    });
-    req.write(body);
-    req.end();
+    // preferRelay 时优先走中转（即使有 ARK_API_KEY）
+    if (cfg.preferRelay && hasRelay) {
+      const base = cfg.relayUrl.replace(/\/+$/, '');
+      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+      return;
+    }
+    if (ARK_API_KEY) {
+      doTranslate(text, ARK_ENDPOINT, { 'Authorization': `Bearer ${ARK_API_KEY}` }, resolve);
+      return;
+    }
+    if (hasRelay) {
+      const base = cfg.relayUrl.replace(/\/+$/, '');
+      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+      return;
+    }
+    resolve(null);
   });
 
   inflightTranslations.set(text, promise);
   promise.finally(() => inflightTranslations.delete(text));
   return promise;
+}
+
+function doTranslate(text, endpoint, extraHeaders, resolve) {
+  const body = JSON.stringify({
+    model: ARK_MODEL,
+    messages: [
+      {
+        role: 'system',
+        content: '你是任务标题翻译助手。将用户给的英文短语翻译为简洁、自然的中文（10 个汉字以内，尽量口语化，保留专有名词原文），只输出译文，不要引号、不要多余解释。',
+      },
+      { role: 'user', content: text },
+    ],
+    temperature: 0.2,
+    max_tokens: 60,
+  });
+
+  const isHttps = endpoint.startsWith('https://');
+  const mod = isHttps ? https : http;
+  const req = mod.request(
+    endpoint,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+        ...extraHeaders,
+      },
+      timeout: 5000,
+    },
+    (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        try {
+          const data = Buffer.concat(chunks).toString('utf8');
+          const j = JSON.parse(data);
+          const txt = j?.choices?.[0]?.message?.content?.trim() || '';
+          resolve(txt || null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    },
+  );
+  req.on('error', () => resolve(null));
+  req.on('timeout', () => {
+    req.destroy();
+    resolve(null);
+  });
+  req.write(body);
+  req.end();
 }
 
 async function ensureTranslated(evt) {
@@ -117,7 +163,7 @@ async function ensureTranslated(evt) {
     return;
   }
 
-  const translated = await translateWithArk(original);
+  const translated = await translateTask(original);
   if (translated) {
     translationCache[original] = translated;
     saveTranslationCache();
@@ -235,9 +281,9 @@ function createSettingsWindow() {
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 520,
+    width: 500,
     height: 480,
-    title: '设置 / 接入 Claude',
+    title: '设置',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -265,7 +311,7 @@ function rebuildTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: '接入claude', click: () => createSettingsWindow() },
+      { label: '设置', click: () => createSettingsWindow() },
       { label: '查看历史', click: () => createHistoryWindow() },
       {
         label: '开机启动',
@@ -617,6 +663,63 @@ ipcMain.on('claude:test', () => {
   });
 });
 
+ipcMain.handle('relay:test', async () => {
+  const cfg = loadRelayConfig();
+  const hasRelay = !!(cfg.inviteCode && cfg.relayUrl);
+  const useRelay = (cfg.preferRelay && hasRelay) || (!ARK_API_KEY && hasRelay);
+  if (!useRelay && !ARK_API_KEY) return { ok: false, mode: 'none', error: '未配置翻译方式' };
+
+  const sample = `verify relay path ${Date.now()}`;
+  const started = Date.now();
+  const translated = await new Promise((resolve) => {
+    if (useRelay) {
+      const base = cfg.relayUrl.replace(/\/+$/, '');
+      doTranslate(sample, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+    } else {
+      doTranslate(sample, ARK_ENDPOINT, { 'Authorization': `Bearer ${ARK_API_KEY}` }, resolve);
+    }
+  });
+  return {
+    ok: !!translated,
+    mode: useRelay ? 'relay' : 'ark',
+    sample,
+    translated,
+    ms: Date.now() - started,
+    error: translated ? null : '翻译请求失败或超时',
+  };
+});
+
+ipcMain.handle('relay:status', () => {
+  const cfg = loadRelayConfig();
+  const hasKey = !!ARK_API_KEY;
+  const hasRelay = !!(cfg.inviteCode && cfg.relayUrl);
+  let activeMode = 'none';
+  if (cfg.preferRelay && hasRelay) {
+    activeMode = 'relay';
+  } else if (hasKey) {
+    activeMode = 'ark';
+  } else if (hasRelay) {
+    activeMode = 'relay';
+  }
+  return {
+    relayUrl: cfg.relayUrl || DEFAULT_RELAY_URL,
+    inviteCode: cfg.inviteCode || '',
+    hasKey,
+    hasRelay,
+    preferRelay: !!cfg.preferRelay,
+    activeMode,
+  };
+});
+
+ipcMain.handle('relay:save', (_e, { relayUrl, inviteCode, preferRelay }) => {
+  const cfg = loadRelayConfig();
+  if (relayUrl !== undefined) cfg.relayUrl = relayUrl;
+  if (inviteCode !== undefined) cfg.inviteCode = inviteCode;
+  if (preferRelay !== undefined) cfg.preferRelay = !!preferRelay;
+  const ok = saveRelayConfig(cfg);
+  return { ok };
+});
+
 app.whenReady().then(() => {
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -637,8 +740,12 @@ app.whenReady().then(() => {
     try { extractClaudeHook(); } catch (e) {
       console.warn('[notifier] refresh claude hook failed:', e.message);
     }
-  } else if (!fs.existsSync(FIRST_RUN_FLAG)) {
-    setTimeout(() => createSettingsWindow(), 1500);
+  }
+  if (!fs.existsSync(FIRST_RUN_FLAG)) {
+    const cfg = loadRelayConfig();
+    if (!isClaudeConnected() || !cfg.inviteCode) {
+      setTimeout(() => createSettingsWindow(), 1500);
+    }
   }
   try {
     ensurePeekDir();

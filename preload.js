@@ -14,4 +14,7 @@ contextBridge.exposeInMainWorld('notifier', {
   claudeConnect: () => ipcRenderer.invoke('claude:connect'),
   claudeDisconnect: () => ipcRenderer.invoke('claude:disconnect'),
   claudeTest: () => ipcRenderer.send('claude:test'),
+  relayStatus: () => ipcRenderer.invoke('relay:status'),
+  relaySave: (cfg) => ipcRenderer.invoke('relay:save', cfg),
+  relayTest: () => ipcRenderer.invoke('relay:test'),
 });
