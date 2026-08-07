@@ -43,12 +43,17 @@ function handle(raw) {
 
   if (eventName === 'Notification') {
     const msg = (payload.message || '').trim();
-    // 忽略 Claude 处理完回复后的 idle 信号 -- 不是真正需要用户操作
-    if (msg === 'Claude is waiting for your input' || /^Claude is waiting for your input[.\s]*$/i.test(msg)) {
+    // 忽略空闲信号(idle_prompt) -- 不是真正需要用户操作
+    if (/^(claude is )?waiting for (your )?input[.\s]*$/i.test(msg)) {
       return;
     }
-    status = 'waiting';
-    message = msg || '等待响应';
+    if (/^permission required/i.test(msg)) {
+      status = 'permission';
+      message = msg.replace(/^permission required:?\s*/i, '');
+    } else {
+      status = 'waiting';
+      message = msg || '等待响应';
+    }
   } else if (eventName === 'Stop' || eventName === 'SubagentStop') {
     const verdict = judgeStop(payload.transcript_path);
     status = verdict.status;

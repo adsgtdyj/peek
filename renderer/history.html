@@ -46,6 +46,7 @@
   .item .time { font-size: 11px; color: #a1a1a6; flex-shrink: 0; }
   .item.status-completed { --accent: #22c55e; }
   .item.status-waiting   { --accent: #f59e0b; }
+  .item.status-permission { --accent: #f97316; }
   .item.status-error     { --accent: #ef4444; }
   .item.status-info      { --accent: #3b82f6; }
   .empty { color: #a1a1a6; font-size: 13px; padding: 40px; text-align: center; }
@@ -56,7 +57,7 @@
 <div class="list" id="list"><div class="empty">暂无通知</div></div>
 <script>
   const listEl = document.getElementById('list');
-  const STATUS_TAG = { completed:'已完成', waiting:'需操作', error:'出错', info:'通知' };
+  const STATUS_TAG = { completed:'已完成', waiting:'需回复', permission:'需要授权', error:'出错', info:'通知' };
 
   function fmtTime(ts) {
     const d = new Date(ts);

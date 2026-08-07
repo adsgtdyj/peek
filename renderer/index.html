@@ -68,15 +68,6 @@
     opacity: 0;
   }
 
-  .capsule::before {
-    content: "";
-    position: absolute;
-    left: 0; top: 0; bottom: 0;
-    width: 3px;
-    background: var(--accent, #6b7280);
-    border-radius: 999px 0 0 999px;
-  }
-
   .capsule .dot {
     flex-shrink: 0;
     width: 8px;
@@ -87,7 +78,8 @@
     position: relative;
   }
 
-  .capsule.status-waiting .dot::after {
+  .capsule.status-waiting .dot::after,
+  .capsule.status-permission .dot::after {
     content: "";
     position: absolute;
     inset: -3px;
@@ -183,10 +175,11 @@
     to   { transform: scaleX(0); }
   }
 
-  .capsule.status-completed { --accent: #34d399; }
-  .capsule.status-waiting   { --accent: #fbbf24; }
-  .capsule.status-error     { --accent: #f87171; }
-  .capsule.status-info      { --accent: #93c5fd; }
+  .capsule.status-completed  { --accent: #34d399; }
+  .capsule.status-waiting    { --accent: #fbbf24; }
+  .capsule.status-permission { --accent: #f97316; }
+  .capsule.status-error      { --accent: #f87171; }
+  .capsule.status-info       { --accent: #93c5fd; }
 </style>
 </head>
 <body>
@@ -197,13 +190,15 @@
 
   const STATUS_TAG = {
     completed: '已完成',
-    waiting: '需操作',
+    waiting: '需回复',
+    permission: '需要授权',
     error: '出错',
     info: '通知',
   };
 
   const DEFAULT_DURATION_MS = 6000;
   const WAITING_DURATION_MS = 15000;
+  const PERMISSION_DURATION_MS = 20000;
 
   const hovered = new Set();
 
@@ -222,7 +217,7 @@
     el.className = `capsule status-${evt.status || 'info'}`;
     el.style.setProperty(
       '--duration',
-      `${(evt.status === 'waiting' ? WAITING_DURATION_MS : DEFAULT_DURATION_MS)}ms`,
+      `${(evt.status === 'waiting' ? WAITING_DURATION_MS : evt.status === 'permission' ? PERMISSION_DURATION_MS : DEFAULT_DURATION_MS)}ms`,
     );
     el.innerHTML = `
       <span class="dot"></span>
@@ -245,7 +240,7 @@
       }, 300);
     };
 
-    const duration = evt.status === 'waiting' ? WAITING_DURATION_MS : DEFAULT_DURATION_MS;
+    const duration = evt.status === 'waiting' ? WAITING_DURATION_MS : evt.status === 'permission' ? PERMISSION_DURATION_MS : DEFAULT_DURATION_MS;
     let timer = setTimeout(remove, duration + 60);
 
     el.addEventListener('mouseenter', () => {

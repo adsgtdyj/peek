@@ -537,6 +537,9 @@ const PEEK_DIR = path.join(os.homedir(), '.peek');
 const CLAUDE_HOOK_INSTALLED = path.join(PEEK_DIR, 'claude_hook.js');
 const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
 const CLAUDE_EVENTS = ['Stop', 'Notification'];
+// Notification 自 Claude Code 2.0.37 起分了 permission_prompt / idle_prompt 等子类型，
+// 空 matcher 是旧写法且实测匹配不到 permission_prompt，这里用文档的通配符。
+const CLAUDE_EVENT_MATCHER = { Stop: '', Notification: '*' };
 const FIRST_RUN_FLAG = path.join(PEEK_DIR, 'first-run.done');
 
 function ensurePeekDir() {
@@ -591,19 +594,22 @@ function claudeConnect() {
   if (!obj.hooks) obj.hooks = {};
   const hookCmd = `node "${CLAUDE_HOOK_INSTALLED}"`;
   for (const ev of CLAUDE_EVENTS) {
+    const matcher = CLAUDE_EVENT_MATCHER[ev] ?? '';
     if (!Array.isArray(obj.hooks[ev])) obj.hooks[ev] = [];
-    let entry = obj.hooks[ev].find((e) => e && e.matcher === '');
+
+    // 先把 Peek 的 hook 从所有 entry 摘掉，避免换 matcher 后留下重复注册
+    for (const e of obj.hooks[ev]) {
+      if (e && Array.isArray(e.hooks)) e.hooks = e.hooks.filter((h) => !hookRefersPeek(h));
+    }
+    obj.hooks[ev] = obj.hooks[ev].filter((e) => e && Array.isArray(e.hooks) && e.hooks.length > 0);
+
+    let entry = obj.hooks[ev].find((e) => e && e.matcher === matcher);
     if (!entry) {
-      entry = { matcher: '', hooks: [] };
+      entry = { matcher, hooks: [] };
       obj.hooks[ev].push(entry);
     }
     if (!Array.isArray(entry.hooks)) entry.hooks = [];
-    const existing = entry.hooks.find(hookRefersPeek);
-    if (existing) {
-      existing.command = hookCmd;
-    } else {
-      entry.hooks.push({ type: 'command', command: hookCmd });
-    }
+    entry.hooks.push({ type: 'command', command: hookCmd });
   }
   writeClaudeSettingsWithBackup(obj);
   return { ok: true, hookPath: CLAUDE_HOOK_INSTALLED };
