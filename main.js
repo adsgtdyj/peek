@@ -536,10 +536,10 @@ const CLAUDE_HOOK_BUNDLED = path.join(__dirname, 'scripts', 'claude_hook.js');
 const PEEK_DIR = path.join(os.homedir(), '.peek');
 const CLAUDE_HOOK_INSTALLED = path.join(PEEK_DIR, 'claude_hook.js');
 const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
-const CLAUDE_EVENTS = ['Stop', 'Notification'];
-// Notification 自 Claude Code 2.0.37 起分了 permission_prompt / idle_prompt 等子类型，
-// 空 matcher 是旧写法且实测匹配不到 permission_prompt，这里用文档的通配符。
-const CLAUDE_EVENT_MATCHER = { Stop: '', Notification: '*' };
+const CLAUDE_EVENTS = ['Stop', 'Notification', 'PermissionRequest'];
+// Claude Code 2.1.x 不再发 Notification/permission_prompt，授权弹窗改走 PermissionRequest 事件。
+// 三个事件的 matcher 都用通配符：空串是旧写法，'*' 在 2.1.143 里明确等价于「全部匹配」。
+const CLAUDE_EVENT_MATCHER = { Stop: '', Notification: '*', PermissionRequest: '*' };
 const FIRST_RUN_FLAG = path.join(PEEK_DIR, 'first-run.done');
 
 function ensurePeekDir() {

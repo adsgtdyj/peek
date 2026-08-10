@@ -3,6 +3,7 @@
  * Claude Code hook -> Peek 通知
  *
  * 事件判定：
+ *   PermissionRequest         -> status=permission (Claude 需要你授权某个工具调用)
  *   Notification              -> status=waiting  (Claude 主动请求用户注意)
  *   Stop / SubagentStop       -> 读 transcript 最后一条 assistant 消息判断：
  *                                  末尾是问号 / "请X" 语气 -> waiting (等回复)
@@ -54,6 +55,10 @@ function handle(raw) {
       status = 'waiting';
       message = msg || '等待响应';
     }
+  } else if (eventName === 'PermissionRequest') {
+    // Claude Code 2.1.x 起权限弹窗走这个事件，Notification 不再发 permission_prompt。
+    status = 'permission';
+    message = describeTool(payload.tool_name, payload.tool_input);
   } else if (eventName === 'Stop' || eventName === 'SubagentStop') {
     const verdict = judgeStop(payload.transcript_path);
     status = verdict.status;
@@ -80,6 +85,18 @@ function handle(raw) {
   };
 
   post(evt);
+}
+
+/**
+ * 权限请求的可读描述，只进日志和历史（胶囊本体只显示标签+任务名）。
+ */
+function describeTool(toolName, toolInput) {
+  const name = toolName || '工具调用';
+  if (!toolInput || typeof toolInput !== 'object') return name;
+  const detail =
+    toolInput.command || toolInput.file_path || toolInput.path || toolInput.url || toolInput.pattern || '';
+  if (!detail) return name;
+  return `${name}: ${String(detail).replace(/\s+/g, ' ').slice(0, 80)}`;
 }
 
 /**
