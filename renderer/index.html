@@ -267,7 +267,7 @@
     });
 
     stack.appendChild(el);
-    capsules.set(evt.id, el);
+    capsules.set(evt.id, { el, evt, remove, shownAt: Date.now() });
     requestAnimationFrame(() => {
       el.classList.add('visible');
     });
@@ -285,12 +285,44 @@
 
   window.notifier.onEvent(render);
   window.notifier.onEventUpdate(({ id, task, originalTask }) => {
-    const el = capsules.get(id);
-    if (!el) return;
-    const taskEl = el.querySelector('.task');
+    const entry = capsules.get(id);
+    if (!entry) return;
+    const taskEl = entry.el.querySelector('.task');
     if (!taskEl) return;
     taskEl.textContent = task;
     taskEl.title = originalTask ? `${task}\n(原文: ${originalTask})` : task;
+  });
+
+  // 用户切到通知所属的那个窗口 = 已经看见了，胶囊没必要再占屏。
+  // 主进程只在前台窗口发生变化时才推，所以胶囊弹出时目标窗口已在前台的情况不会被立刻收掉。
+  const SEEN_GRACE_MS = 800;
+  window.notifier.onForegroundChange((fg) => {
+    if (!fg) return;
+    for (const entry of [...capsules.values()]) {
+      if (Date.now() - entry.shownAt < SEEN_GRACE_MS) continue;
+      if (matchesHost(entry.evt, fg)) entry.remove();
+    }
+  });
+
+  function matchesHost(evt, fg) {
+    if (!evt) return false;
+    if (evt.sourceHwnd && fg.hwnd && evt.sourceHwnd === fg.hwnd) return true;
+    if (evt.sourcePid && fg.pid && evt.sourcePid === fg.pid) return true;
+    // 没记到宿主窗口时退回进程名模糊匹配（如 sourceApp='WindowsTerminal'）
+    if (!evt.sourcePid && !evt.sourceHwnd && evt.sourceApp && fg.process) {
+      return fg.process.toLowerCase().includes(String(evt.sourceApp).toLowerCase());
+    }
+    return false;
+  }
+
+  // 多个会话可以挤在同一个窗口的不同终端标签里，切标签系统看不见。
+  // "你在那个会话里敲了回复"才是精确到任务的信号，收到就只收那一条。
+  window.notifier.onSessionActive((sessionId) => {
+    if (!sessionId) return;
+    for (const entry of [...capsules.values()]) {
+      if (Date.now() - entry.shownAt < SEEN_GRACE_MS) continue;
+      if (entry.evt && entry.evt.sourceSession === sessionId) entry.remove();
+    }
   });
 </script>
 </body>

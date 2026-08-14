@@ -4,7 +4,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const os = require('os');
-const { exec } = require('child_process');
+const { exec, execFile, spawn } = require('child_process');
 
 const PORT = 47823;
 const MAX_HISTORY = 50;
@@ -360,6 +360,9 @@ function pushEvent(evt) {
     task: evt.task || '(未命名任务)',
     status: evt.status || 'info',
     sourceApp: evt.sourceApp || '',
+    sourcePid: evt.sourcePid || null,
+    sourceHwnd: evt.sourceHwnd || null,
+    sourceSession: evt.sourceSession || null,
     message: evt.message || '',
   };
   history.unshift(enriched);
@@ -415,6 +418,26 @@ function startHttpServer() {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, error: e.message }));
         }
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && (req.url === '/session-active' || req.url === '/session-ended')) {
+      const route = req.url;
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        let sessionId = null;
+        try {
+          sessionId = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}').sessionId || null;
+        } catch (e) {}
+        if (route === '/session-active') {
+          onSessionActive(sessionId);
+        } else {
+          onSessionEnded(sessionId);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true }));
       });
       return;
     }
@@ -487,8 +510,12 @@ ipcMain.on('capsule:mouse-region', (e, _hasCapsules) => {
 });
 
 ipcMain.on('capsule:click', (_e, evt) => {
-  if (!evt || !evt.sourceApp) return;
-  focusApp(evt.sourceApp);
+  if (!evt) return;
+  if (evt.sourceHwnd) {
+    focusWindow(evt.sourceHwnd);
+    return;
+  }
+  if (evt.sourceApp) focusApp(evt.sourceApp);
 });
 
 ipcMain.on('history:request', (e) => {
@@ -531,25 +558,225 @@ function focusApp(appHint) {
   );
 }
 
+function focusWindow(hwnd) {
+  if (process.platform !== 'win32' || !hwnd) return;
+  const ps = `
+    $ErrorActionPreference='SilentlyContinue';
+    Add-Type @"
+      using System;
+      using System.Runtime.InteropServices;
+      public class Win32b {
+        [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int n);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+      }
+"@;
+    $h=[IntPtr]${Math.trunc(hwnd)};
+    [Win32b]::ShowWindowAsync($h, 9) | Out-Null;
+    [Win32b]::SetForegroundWindow($h) | Out-Null;
+  `;
+  execFile(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(ps)],
+    { windowsHide: true },
+    (err) => {
+      if (err) console.warn('[notifier] focus hwnd failed:', err.message);
+    },
+  );
+}
+
+// ===== 前台窗口监视：用户回到通知所属的窗口就收起胶囊 =====
+// 一条常驻 PowerShell 只在前台窗口"发生变化"时输出一行，避免 Node 侧轮询和反复 spawn。
+// 只在切换时上报是关键：胶囊弹出时目标窗口本来就在前台的情况不该立刻消失。
+let fgWatcher = null;
+let fgRestartTimer = null;
+
+function startForegroundWatcher() {
+  if (process.platform !== 'win32' || fgWatcher) return;
+  const ps = `
+    $ErrorActionPreference='SilentlyContinue';
+    [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;
+    Add-Type @"
+      using System;
+      using System.Runtime.InteropServices;
+      public class PeekFG {
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+      }
+"@;
+    $last='';
+    while($true){
+      $h=[PeekFG]::GetForegroundWindow(); $wpid=0;
+      [PeekFG]::GetWindowThreadProcessId($h,[ref]$wpid) | Out-Null;
+      $key=[string][int64]$h + '|' + $wpid;
+      if($key -ne $last){
+        $last=$key;
+        $p=Get-Process -Id $wpid -ErrorAction SilentlyContinue;
+        $name=''; if($p){ $name=$p.ProcessName }
+        Write-Output ('FG|' + [int64]$h + '|' + $wpid + '|' + $name);
+      }
+      Start-Sleep -Milliseconds 600
+    }
+  `;
+  try {
+    fgWatcher = spawn(
+      'powershell',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(ps)],
+      { windowsHide: true },
+    );
+  } catch (e) {
+    console.warn('[notifier] foreground watcher spawn failed:', e.message);
+    return;
+  }
+
+  let buf = '';
+  fgWatcher.stdout.setEncoding('utf8');
+  fgWatcher.stdout.on('data', (chunk) => {
+    buf += chunk;
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop() || '';
+    for (const line of lines) {
+      if (!line.startsWith('FG|')) continue;
+      const [, hwnd, pid, name] = line.trim().split('|');
+      onForegroundChange({ hwnd: Number(hwnd), pid: Number(pid), process: name || '' });
+    }
+  });
+  fgWatcher.on('exit', () => {
+    fgWatcher = null;
+    if (fgRestartTimer) return;
+    fgRestartTimer = setTimeout(() => {
+      fgRestartTimer = null;
+      startForegroundWatcher();
+    }, 5000);
+  });
+}
+
+function stopForegroundWatcher() {
+  if (fgRestartTimer) {
+    clearTimeout(fgRestartTimer);
+    fgRestartTimer = null;
+  }
+  if (fgWatcher) {
+    try {
+      fgWatcher.kill();
+    } catch (e) {}
+    fgWatcher = null;
+  }
+}
+
+function onForegroundChange(fg) {
+  for (const win of notifyWins) {
+    if (!win || win.isDestroyed()) continue;
+    try {
+      win.webContents.send('foreground:change', fg);
+    } catch (e) {}
+  }
+}
+
+function encodePs(script) {
+  return Buffer.from(script, 'utf16le').toString('base64');
+}
+
+// ===== 按会话收起 + 全部会话关闭后自动退出 =====
+// 前台窗口那套只能认到"顶层窗口"，同一个 Cursor 窗口里的多个终端标签各跑一个会话时无从区分。
+// 这里靠 Claude 的 UserPromptSubmit：你在哪个会话里敲了回复，就收起那个会话的胶囊。
+function onSessionActive(sessionId) {
+  if (!sessionId) return;
+  for (const win of notifyWins) {
+    if (!win || win.isDestroyed()) continue;
+    try {
+      win.webContents.send('session:active', sessionId);
+    } catch (e) {}
+  }
+}
+
+const launchedByHook = process.argv.includes('--by-hook');
+const IDLE_QUIT_DELAY_MS = 6000;
+let idleQuitTimer = null;
+
+function onSessionEnded(sessionId) {
+  onSessionActive(sessionId);
+  if (!launchedByHook) return;
+  // SessionEnd 触发时退出中的那个 claude.exe 还活着（Claude 会等钩子跑完），延后再数。
+  if (idleQuitTimer) clearTimeout(idleQuitTimer);
+  idleQuitTimer = setTimeout(() => {
+    idleQuitTimer = null;
+    countClaudeProcesses((n) => {
+      if (n === 0) {
+        console.log('[notifier] no claude session left, quitting');
+        app.quit();
+      }
+    });
+  }, IDLE_QUIT_DELAY_MS);
+}
+
+function countClaudeProcesses(cb) {
+  if (process.platform !== 'win32') return cb(null);
+  const ps = `@(Get-Process -Name claude -ErrorAction SilentlyContinue).Count`;
+  execFile(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(ps)],
+    { timeout: 8000, windowsHide: true },
+    (err, stdout) => {
+      if (err) return cb(null);
+      const n = parseInt(String(stdout).trim(), 10);
+      cb(Number.isFinite(n) ? n : null);
+    },
+  );
+}
+
 // ===== Claude Code 一键接入 =====
 const CLAUDE_HOOK_BUNDLED = path.join(__dirname, 'scripts', 'claude_hook.js');
+const CLAUDE_ENSURE_BUNDLED = path.join(__dirname, 'scripts', 'peek_ensure.js');
+const CLAUDE_SESSION_BUNDLED = path.join(__dirname, 'scripts', 'peek_session.js');
 const PEEK_DIR = path.join(os.homedir(), '.peek');
 const CLAUDE_HOOK_INSTALLED = path.join(PEEK_DIR, 'claude_hook.js');
+const CLAUDE_ENSURE_INSTALLED = path.join(PEEK_DIR, 'peek_ensure.js');
+const CLAUDE_SESSION_INSTALLED = path.join(PEEK_DIR, 'peek_session.js');
 const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
-const CLAUDE_EVENTS = ['Stop', 'Notification', 'PermissionRequest'];
+const CLAUDE_EVENTS = [
+  'Stop',
+  'Notification',
+  'PermissionRequest',
+  'SessionStart',
+  'UserPromptSubmit',
+  'SessionEnd',
+];
 // Claude Code 2.1.x 不再发 Notification/permission_prompt，授权弹窗改走 PermissionRequest 事件。
 // 三个事件的 matcher 都用通配符：空串是旧写法，'*' 在 2.1.143 里明确等价于「全部匹配」。
-const CLAUDE_EVENT_MATCHER = { Stop: '', Notification: '*', PermissionRequest: '*' };
+// SessionStart 走 peek_ensure.js：拉起 Peek + 记录本会话的宿主窗口。
+// UserPromptSubmit / SessionEnd 走 peek_session.js：按会话收起胶囊 + 全部关闭后自动退出。
+const CLAUDE_EVENT_MATCHER = {
+  Stop: '',
+  Notification: '*',
+  PermissionRequest: '*',
+  SessionStart: '',
+  UserPromptSubmit: '',
+  SessionEnd: '',
+};
 const FIRST_RUN_FLAG = path.join(PEEK_DIR, 'first-run.done');
+const EXE_PATH_FILE = path.join(PEEK_DIR, 'exe.txt');
 
 function ensurePeekDir() {
   if (!fs.existsSync(PEEK_DIR)) fs.mkdirSync(PEEK_DIR, { recursive: true });
 }
 
+// 安装目录用户可改（本机就装在 D:\软件\peek），SessionStart 钩子没法猜，
+// 所以每次启动把真实 exe 路径落盘给 peek_ensure.js 用。
+function recordExePath() {
+  if (!app.isPackaged) return;
+  try {
+    ensurePeekDir();
+    fs.writeFileSync(EXE_PATH_FILE, app.getPath('exe'), 'utf8');
+  } catch (e) {
+    console.warn('[notifier] record exe path failed:', e.message);
+  }
+}
+
 function extractClaudeHook() {
   ensurePeekDir();
-  const src = fs.readFileSync(CLAUDE_HOOK_BUNDLED);
-  fs.writeFileSync(CLAUDE_HOOK_INSTALLED, src);
+  fs.writeFileSync(CLAUDE_HOOK_INSTALLED, fs.readFileSync(CLAUDE_HOOK_BUNDLED));
+  fs.writeFileSync(CLAUDE_ENSURE_INSTALLED, fs.readFileSync(CLAUDE_ENSURE_BUNDLED));
+  fs.writeFileSync(CLAUDE_SESSION_INSTALLED, fs.readFileSync(CLAUDE_SESSION_BUNDLED));
 }
 
 function readClaudeSettings() {
@@ -568,7 +795,13 @@ function writeClaudeSettingsWithBackup(obj) {
 }
 
 function hookRefersPeek(h) {
-  return h && typeof h.command === 'string' && h.command.includes('claude_hook.js');
+  return (
+    h &&
+    typeof h.command === 'string' &&
+    (h.command.includes('claude_hook.js') ||
+      h.command.includes('peek_ensure.js') ||
+      h.command.includes('peek_session.js'))
+  );
 }
 
 function isClaudeConnected() {
@@ -588,13 +821,35 @@ function isClaudeConnected() {
   }
 }
 
+function isEventHooked(ev) {
+  try {
+    const hooks = readClaudeSettings().hooks || {};
+    for (const entry of hooks[ev] || []) {
+      for (const h of entry.hooks || []) {
+        if (hookRefersPeek(h)) return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
 function claudeConnect() {
   extractClaudeHook();
   const obj = readClaudeSettings();
   if (!obj.hooks) obj.hooks = {};
   const hookCmd = `node "${CLAUDE_HOOK_INSTALLED}"`;
+  const ensureCmd = `node "${CLAUDE_ENSURE_INSTALLED}"`;
+  const sessionCmd = `node "${CLAUDE_SESSION_INSTALLED}"`;
   for (const ev of CLAUDE_EVENTS) {
     const matcher = CLAUDE_EVENT_MATCHER[ev] ?? '';
+    const cmd =
+      ev === 'SessionStart'
+        ? ensureCmd
+        : ev === 'UserPromptSubmit' || ev === 'SessionEnd'
+          ? sessionCmd
+          : hookCmd;
     if (!Array.isArray(obj.hooks[ev])) obj.hooks[ev] = [];
 
     // 先把 Peek 的 hook 从所有 entry 摘掉，避免换 matcher 后留下重复注册
@@ -609,7 +864,7 @@ function claudeConnect() {
       obj.hooks[ev].push(entry);
     }
     if (!Array.isArray(entry.hooks)) entry.hooks = [];
-    entry.hooks.push({ type: 'command', command: hookCmd });
+    entry.hooks.push({ type: 'command', command: cmd });
   }
   writeClaudeSettingsWithBackup(obj);
   return { ok: true, hookPath: CLAUDE_HOOK_INSTALLED };
@@ -633,6 +888,8 @@ function claudeDisconnect() {
   writeClaudeSettingsWithBackup(obj);
   return { ok: true, removed };
 }
+
+ipcMain.handle('app:version', () => app.getVersion());
 
 ipcMain.handle('claude:status', () => ({
   connected: isClaudeConnected(),
@@ -732,9 +989,11 @@ app.whenReady().then(() => {
     return;
   }
   Menu.setApplicationMenu(null);
+  recordExePath();
   rebuildNotifyWindows();
   createTray();
   startHttpServer();
+  startForegroundWatcher();
 
   if (!process.argv.includes('--autostart')) {
     setTimeout(() => {
@@ -743,7 +1002,13 @@ app.whenReady().then(() => {
   }
 
   if (isClaudeConnected()) {
-    try { extractClaudeHook(); } catch (e) {
+    try {
+      extractClaudeHook();
+      // 老版本接入时还没有这些事件（拉起 Peek / 记录宿主窗口 / 按会话收起），升级后补齐
+      if (!isEventHooked('SessionStart') || !isEventHooked('UserPromptSubmit') || !isEventHooked('SessionEnd')) {
+        claudeConnect();
+      }
+    } catch (e) {
       console.warn('[notifier] refresh claude hook failed:', e.message);
     }
   }
@@ -771,4 +1036,8 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', (e) => {
   e.preventDefault();
+});
+
+app.on('before-quit', () => {
+  stopForegroundWatcher();
 });

@@ -20,6 +20,7 @@ const NOTIFIER_HOST = process.env.NOTIFIER_HOST || '127.0.0.1';
 const NOTIFIER_PORT = Number(process.env.NOTIFIER_PORT || 47823);
 const LOG_DIR = path.join(os.homedir(), '.peek');
 const LOG_FILE = path.join(LOG_DIR, 'hook.log');
+const SESSIONS_FILE = path.join(LOG_DIR, 'sessions.json');
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -75,16 +76,36 @@ function handle(raw) {
     message = eventName || '';
   }
 
+  const host = lookupHost(payload.session_id);
+
   const evt = {
     source: 'Claude Code',
     task: taskName,
     status,
     message,
-    sourceApp: 'WindowsTerminal',
+    sourceApp: host.process || 'WindowsTerminal',
+    sourcePid: host.pid || null,
+    sourceHwnd: host.hwnd || null,
+    // 同一个窗口里可能并行跑多个会话（终端标签），收起胶囊要认会话不是认窗口
+    sourceSession: payload.session_id || null,
     _meta: { event: eventName, session: payload.session_id || null, nameSource },
   };
 
   post(evt);
+}
+
+/**
+ * SessionStart 时 peek_ensure.js 记下的宿主窗口（哪个终端/编辑器窗口在跑这个会话）。
+ * 没有记录时返回空对象，走 sourceApp 的旧兜底。
+ */
+function lookupHost(sessionId) {
+  if (!sessionId) return {};
+  try {
+    const all = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')) || {};
+    return all[sessionId] || {};
+  } catch (e) {
+    return {};
+  }
 }
 
 /**

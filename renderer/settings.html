@@ -170,10 +170,20 @@
   .msg:empty { margin-top: 0; }
   .msg.error { color: #ef4444; }
   .msg.ok { color: #15803d; }
+
+  .version {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 11px;
+    color: #a1a1a6;
+    letter-spacing: 0.3px;
+  }
 </style>
 </head>
 <body>
 <h1>设置</h1>
+
+<div class="version" id="ver">…</div>
 
 <div class="card">
   <div class="card-head">
@@ -377,6 +387,12 @@
   });
 
   loadRelay(true);
+
+  window.notifier.appVersion().then((v) => {
+    document.getElementById('ver').textContent = 'Peek ' + v;
+  }).catch(() => {
+    document.getElementById('ver').textContent = '';
+  });
 </script>
 </body>
 </html>
