@@ -401,7 +401,7 @@ function startHttpServer() {
 
     if (req.method === 'GET' && req.url === '/ping') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, version: '0.1.0' }));
+      return res.end(JSON.stringify({ ok: true, version: app.getVersion() }));
     }
 
     if (req.method === 'POST' && req.url === '/event') {
