@@ -726,10 +726,12 @@ function countClaudeProcesses(cb) {
 
 // ===== Claude Code 一键接入 =====
 const CLAUDE_HOOK_BUNDLED = path.join(__dirname, 'scripts', 'claude_hook.js');
+const CLAUDE_JUDGE_BUNDLED = path.join(__dirname, 'scripts', 'judge.js');
 const CLAUDE_ENSURE_BUNDLED = path.join(__dirname, 'scripts', 'peek_ensure.js');
 const CLAUDE_SESSION_BUNDLED = path.join(__dirname, 'scripts', 'peek_session.js');
 const PEEK_DIR = path.join(os.homedir(), '.peek');
 const CLAUDE_HOOK_INSTALLED = path.join(PEEK_DIR, 'claude_hook.js');
+const CLAUDE_JUDGE_INSTALLED = path.join(PEEK_DIR, 'judge.js');
 const CLAUDE_ENSURE_INSTALLED = path.join(PEEK_DIR, 'peek_ensure.js');
 const CLAUDE_SESSION_INSTALLED = path.join(PEEK_DIR, 'peek_session.js');
 const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
@@ -775,6 +777,8 @@ function recordExePath() {
 function extractClaudeHook() {
   ensurePeekDir();
   fs.writeFileSync(CLAUDE_HOOK_INSTALLED, fs.readFileSync(CLAUDE_HOOK_BUNDLED));
+  // claude_hook.js require('./judge')，必须同目录释放，否则 hook 会挂
+  fs.writeFileSync(CLAUDE_JUDGE_INSTALLED, fs.readFileSync(CLAUDE_JUDGE_BUNDLED));
   fs.writeFileSync(CLAUDE_ENSURE_INSTALLED, fs.readFileSync(CLAUDE_ENSURE_BUNDLED));
   fs.writeFileSync(CLAUDE_SESSION_INSTALLED, fs.readFileSync(CLAUDE_SESSION_BUNDLED));
 }
