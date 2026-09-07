@@ -16,6 +16,16 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+
+// judgeStop 会把样本追加到 ~/.peek/samples.jsonl；测试必须重定向到临时目录，
+// 否则 JUDGE_CASES 会污染用户真实采样文件。SAMPLES_FILE 是模块加载时常量，
+// 必须在 require 之前设置。
+const SAMPLES_TMP = path.join(
+  os.tmpdir(),
+  `peek-samples-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`,
+);
+process.env.PEEK_SAMPLES_FILE = SAMPLES_TMP;
+
 const { judgeStop, isQuestion } = require('./judge');
 
 const STRICT_ALL = process.argv.includes('--all');
@@ -186,6 +196,34 @@ for (const c of JUDGE_CASES) {
   check(c.name, judgeStop(f).status, c.expect);
 }
 
+// 采样落盘验证：每次 judgeStop 都应 append 一行 JSON
+console.log('\n[samples] 真实样本落盘');
+let samplesCount = 0;
+let samplesValid = true;
+let samplesHaveVerdict = true;
+try {
+  const raw = fs.readFileSync(SAMPLES_TMP, 'utf8');
+  const lines = raw.split(/\r?\n/).filter(Boolean);
+  samplesCount = lines.length;
+  for (const line of lines) {
+    try {
+      const o = JSON.parse(line);
+      if (!('verdict' in o) || !('ts' in o) || !('id' in o)) {
+        samplesHaveVerdict = false;
+        break;
+      }
+    } catch (e) {
+      samplesValid = false;
+      break;
+    }
+  }
+} catch (e) {
+  samplesValid = false;
+}
+check('samples 文件存在且行数 = judgeStop 调用次数', samplesCount, JUDGE_CASES.length);
+check('samples 每行 JSON 合法', samplesValid, true);
+check('samples 字段含 verdict/ts/id', samplesHaveVerdict, true);
+
 if (!STRICT_ALL) {
   console.log(`\n[statement] 当前命中 ${stPass}/${STATEMENT_CASES.length}（未硬断言；--all 时验收）`);
   console.log(`[misreport] 当前误报 ${msFail}/${MISREPORT_CASES.length}（未硬断言；--all 时验收）`);
@@ -197,6 +235,9 @@ for (const f of tmpFiles) {
     fs.unlinkSync(f);
   } catch (e) {}
 }
+try {
+  fs.unlinkSync(SAMPLES_TMP);
+} catch (e) {}
 
 console.log(`\n结果: ${pass} passed, ${fail} failed${STRICT_ALL ? ' (--all)' : ''}`);
 if (fail > 0) {

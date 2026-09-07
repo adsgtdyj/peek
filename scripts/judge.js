@@ -22,6 +22,14 @@
  *     G4 委婉请求：(方便…麻烦… / 麻烦你…回复…)
  */
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+// 真实样本回灌落盘点（v0.1.9 引入轻档采样）
+// 每次 judgeStop 调用都 append 一行 JSON；用户后续手工筛出漏判/误报样本
+// PEEK_SAMPLES_FILE 可在测试时重定向到临时目录，避免污染用户 HOME
+const SAMPLES_FILE = process.env.PEEK_SAMPLES_FILE || path.join(os.homedir(), '.peek', 'samples.jsonl');
 
 // 问号/A-not-A 后的内容若以这些开头，视为"条件续述"（等确认后再动），而非自答
 const COND_CONTINUE = /^(如果|若|要是|只要|那样|这样的话|那(我|就|么|你)?|可以|行|没问题|不行|不可以|不合适|不好|ok|好|不?用|请)/i;
@@ -149,37 +157,73 @@ function isQuestion(text) {
  * 判断是"完成"还是"在等用户回复"。
  */
 function judgeStop(transcriptPath) {
-  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
-    return { status: 'completed', reason: 'no transcript' };
-  }
   let lastText = '';
-  try {
-    const raw = fs.readFileSync(transcriptPath, 'utf8');
-    const lines = raw.split(/\r?\n/).filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let obj;
-      try {
-        obj = JSON.parse(lines[i]);
-      } catch (e) {
-        continue;
+  let firstUserText = '';
+  let readOk = false;
+  if (transcriptPath && fs.existsSync(transcriptPath)) {
+    try {
+      const raw = fs.readFileSync(transcriptPath, 'utf8');
+      const lines = raw.split(/\r?\n/).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        let obj;
+        try {
+          obj = JSON.parse(lines[i]);
+        } catch (e) {
+          continue;
+        }
+        const role = obj.type || obj.role || obj.message?.role;
+        const text = extractText(obj);
+        if (role === 'user' && !firstUserText && text && text.trim()) {
+          firstUserText = text.trim();
+        } else if (role === 'assistant' && text && text.trim()) {
+          lastText = text.trim();
+        }
       }
-      const role = obj.type || obj.role || obj.message?.role;
-      if (role !== 'assistant') continue;
-      const text = extractText(obj);
-      if (text && text.trim()) {
-        lastText = text.trim();
-        break;
-      }
+      readOk = true;
+    } catch (e) {
+      // fallthrough: read failed -> lastText='', readOk=false
     }
-  } catch (e) {
-    return { status: 'completed', reason: 'read failed' };
   }
 
-  if (!lastText) return { status: 'completed', reason: 'empty text' };
-  if (isQuestion(lastText)) {
-    return { status: 'waiting', reason: '等你回复' };
+  let result;
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
+    result = { status: 'completed', reason: 'no transcript' };
+  } else if (!readOk) {
+    result = { status: 'completed', reason: 'read failed' };
+  } else if (!lastText) {
+    result = { status: 'completed', reason: 'empty text' };
+  } else if (isQuestion(lastText)) {
+    result = { status: 'waiting', reason: '等你回复' };
+  } else {
+    result = { status: 'completed' };
   }
-  return { status: 'completed' };
+
+  recordSample(transcriptPath, lastText, firstUserText, result);
+  return result;
+}
+
+/**
+ * 真实样本回灌落盘：每次 judgeStop 都 append 一行 JSON 到 ~/.peek/samples.jsonl。
+ * 失败绝不影响判定结果；不传网络；纯本地。供用户后续手工筛漏判/误报。
+ */
+function recordSample(transcriptPath, lastText, firstUserText, result) {
+  try {
+    const dir = path.dirname(SAMPLES_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const id = crypto.createHash('sha1').update(String(transcriptPath || '')).digest('hex').slice(0, 8);
+    const entry = {
+      ts: new Date().toISOString(),
+      id,
+      verdict: result.status,
+      reason: result.reason || '',
+      last_text: String(lastText || '').slice(-200),
+      last_text_len: String(lastText || '').length,
+      first_user_text: String(firstUserText || '').slice(0, 80),
+    };
+    fs.appendFileSync(SAMPLES_FILE, JSON.stringify(entry) + '\n');
+  } catch (e) {
+    // 静默失败：采样是辅助通道，绝不阻塞主判定
+  }
 }
 
 module.exports = { judgeStop, isQuestion, extractText };
