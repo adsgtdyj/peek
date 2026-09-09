@@ -102,6 +102,9 @@ function translateTask(text) {
   return promise;
 }
 
+// 最近一次翻译失败的具体原因（HTTP 状态码 / 网关原始报错 / 网络错误），供 relay:test 展示
+let lastTranslateError = null;
+
 function doTranslate(text, endpoint, extraHeaders, resolve, model) {
   // 中转模式必须传中转站支持的模型名（如 deepseek-chat，网关会映射）；
   // 方舟直连用 ep- 开头的 endpoint ID，中转站不认。
@@ -135,19 +138,30 @@ function doTranslate(text, endpoint, extraHeaders, resolve, model) {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
+        const data = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode !== 200) {
+          lastTranslateError = `HTTP ${res.statusCode}: ${data.slice(0, 200)}`;
+          resolve(null);
+          return;
+        }
         try {
-          const data = Buffer.concat(chunks).toString('utf8');
           const j = JSON.parse(data);
           const txt = j?.choices?.[0]?.message?.content?.trim() || '';
+          if (!txt) lastTranslateError = 'HTTP 200 但响应缺少译文: ' + data.slice(0, 200);
           resolve(txt || null);
         } catch (e) {
+          lastTranslateError = '响应不是合法 JSON: ' + data.slice(0, 200);
           resolve(null);
         }
       });
     },
   );
-  req.on('error', () => resolve(null));
+  req.on('error', (e) => {
+    lastTranslateError = `网络错误: ${e.code || e.message}`;
+    resolve(null);
+  });
   req.on('timeout', () => {
+    lastTranslateError = '请求超时（5s 无响应）';
     req.destroy();
     resolve(null);
   });
@@ -954,7 +968,7 @@ ipcMain.handle('relay:test', async () => {
     sample,
     translated,
     ms: Date.now() - started,
-    error: translated ? null : '翻译请求失败或超时',
+    error: translated ? null : (lastTranslateError || '翻译请求失败或超时'),
   };
 });
 
