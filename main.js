@@ -82,7 +82,7 @@ function translateTask(text) {
     // preferRelay 时优先走中转（即使有 ARK_API_KEY）
     if (cfg.preferRelay && hasRelay) {
       const base = cfg.relayUrl.replace(/\/+$/, '');
-      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve, 'deepseek-chat');
       return;
     }
     if (ARK_API_KEY) {
@@ -91,7 +91,7 @@ function translateTask(text) {
     }
     if (hasRelay) {
       const base = cfg.relayUrl.replace(/\/+$/, '');
-      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+      doTranslate(text, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve, 'deepseek-chat');
       return;
     }
     resolve(null);
@@ -102,9 +102,11 @@ function translateTask(text) {
   return promise;
 }
 
-function doTranslate(text, endpoint, extraHeaders, resolve) {
+function doTranslate(text, endpoint, extraHeaders, resolve, model) {
+  // 中转模式必须传中转站支持的模型名（如 deepseek-chat，网关会映射）；
+  // 方舟直连用 ep- 开头的 endpoint ID，中转站不认。
   const body = JSON.stringify({
-    model: ARK_MODEL,
+    model: model || ARK_MODEL,
     messages: [
       {
         role: 'system',
@@ -941,7 +943,7 @@ ipcMain.handle('relay:test', async () => {
   const translated = await new Promise((resolve) => {
     if (useRelay) {
       const base = cfg.relayUrl.replace(/\/+$/, '');
-      doTranslate(sample, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve);
+      doTranslate(sample, `${base}/api/v3/chat/completions`, { 'X-Invite-Code': cfg.inviteCode }, resolve, 'deepseek-chat');
     } else {
       doTranslate(sample, ARK_ENDPOINT, { 'Authorization': `Bearer ${ARK_API_KEY}` }, resolve);
     }
