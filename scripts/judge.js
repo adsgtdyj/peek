@@ -20,6 +20,7 @@
  *     G2 等待陈述：(等你确认 / 需要你拍板 / 看你的)
  *     G3 枚举征询：≥2 枚举行 + 征询词；或"你选一个我就照做"式显式选择句
  *     G4 委婉请求：(方便…麻烦… / 麻烦你…回复…)
+ *     G5 祈使请托：(告诉我X / 把X发我 / 拿X给我) —— 0.1.13 真实样本回灌新增
  */
 const fs = require('fs');
 const os = require('os');
@@ -57,6 +58,9 @@ const ENUM_START = /^(\d+[.、)]|[-*•·]\s+|[①②③④⑤⑥])/;
 const G3_PICK = /(你|您)(选|挑|定|拿主意).{0,10}(我就|我便|我再|我马上|我立刻|我这就)/;
 // G4 委婉请求
 const G4 = /((可以|能不能|方便|能否|可否|能).{0,14}(麻烦|帮我|帮您))|(麻烦(你|您).{0,10}(回复|确认|看一下|看下|评估|审核|帮忙|处理))/;
+// G5 祈使请托（0.1.13，真实样本回灌 #4/#14/#16/#18/#11）：结尾直接要求用户回传信息。
+// 刻意不含裸"给我"（误伤面大），也不匹配"给对方/下一个AI"（任务完结指令，非等待用户回复）。
+const G5_IMPERATIVE = /(告诉我|发给我|发我|粘给我|贴给我|丢给我|发过来|拿.{0,12}给我)/;
 // 软问号（A-not-A 征询，无问号也是提问）：会不会 / 行不行 / 好不好 …
 const ANA_RE = /行不行|好不好|可不可以|能不能|要不要|会不会|对不对|合不合适|怎么样|如何|可否|行吗/g;
 
@@ -85,7 +89,7 @@ function extractText(obj) {
 
 /**
  * 反问/等待启发式。
- * 看消息文本末尾 ~400 字符窗口：排除层 -> 末行强信号 -> 选项字面 -> 提问回溯 -> 陈述式 G1-G4。
+ * 看消息文本末尾 ~400 字符窗口：排除层 -> 末行强信号 -> 选项字面 -> 提问回溯 -> 陈述式 G1-G5。
  */
 function isQuestion(text) {
   const tail = text.slice(-400);
@@ -109,21 +113,24 @@ function isQuestion(text) {
   if (/(选项\s*[AB1]|方案\s*[AB1])/.test(tail4)) return true;
 
   // Q1 提问回溯：从后往前找最近含提问信号的行（问号 / A-not-A 软问号）
+  // 0.1.13：自问自答豁免后不再 return false 短路整个函数（真实样本 #18：
+  // "导入后告诉我…对不对，我把这次踩坑记进项目记忆" 被误判自问自答，
+  // 导致后面的 G1-G5 全部没机会跑），改为 break 继续走陈述式规则。
   for (let i = lines.length - 1; i >= 0; i--) {
     const ln = lines[i];
     const qIdx = askTailIndex(ln);
     if (qIdx < 0) continue;
     const after = ln.slice(qIdx + 1).replace(/^[，,。！!？?\s]+/, '').trim();
     if (after) {
-      // 同行后续：条件续述 / 客套 -> 真在等确认；实质陈述 -> 自问自答
-      if (!COND_CONTINUE.test(after) && !COURTESY_AFTER_Q.test(after)) return false;
+      // 同行后续：条件续述 / 客套 -> 真在等确认；实质陈述 -> 暂按自问自答，继续 G1-G5
+      if (!COND_CONTINUE.test(after) && !COURTESY_AFTER_Q.test(after)) break;
       return true;
     }
     // 提问在行尾：后面若紧跟实质答句则算自问自答，否则等回复
     const next = lines[i + 1];
     if (next === undefined) return true;
     if (COND_CONTINUE.test(next) || COURTESY_AFTER_Q.test(next)) return true;
-    if (next.length >= 6) return false;
+    if (next.length >= 6) break;
     return true;
   }
 
@@ -147,6 +154,10 @@ function isQuestion(text) {
   // G4 委婉请求
   for (const ln of lines) {
     if (G4.test(ln)) return true;
+  }
+  // G5 祈使请托（0.1.13）
+  for (const ln of lines) {
+    if (G5_IMPERATIVE.test(ln)) return true;
   }
 
   return false;
@@ -216,7 +227,7 @@ function recordSample(transcriptPath, lastText, firstUserText, result) {
       id,
       verdict: result.status,
       reason: result.reason || '',
-      last_text: String(lastText || '').slice(-200),
+      last_text: String(lastText || '').slice(-400),
       last_text_len: String(lastText || '').length,
       first_user_text: String(firstUserText || '').slice(0, 80),
     };
