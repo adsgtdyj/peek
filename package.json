@@ -1,6 +1,6 @@
 {
   "name": "ai-task-notifier",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "顶部胶囊通知：把 Claude Code 的任务状态变化以不打断的方式呈现",
   "main": "main.js",
   "scripts": {

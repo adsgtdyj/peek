@@ -18,9 +18,14 @@
  *                   同行/后续紧跟实质答句 -> 自问自答，不算
  *     G1 条件确认：(如果…没问题…就)、(确认后我再…)
  *     G2 等待陈述：(等你确认 / 需要你拍板 / 看你的)
- *     G3 枚举征询：≥2 枚举行 + 征询词；或"你选一个我就照做"式显式选择句
+ *     G3 枚举征询：≥2 枚举行 + 征询词（0.1.15 收紧为用户导向）；或"你选一个我就照做"式显式选择句
  *     G4 委婉请求：(方便…麻烦… / 麻烦你…回复…)
  *     G5 祈使请托：(告诉我X / 把X发我 / 拿X给我) —— 0.1.13 真实样本回灌新增
+ *
+ * 0.1.15 豁免层（第四轮 9 条误判回灌）：
+ *     OFFER 开放邀请（"需要的话我可以…"）-> completed
+ *     CLOSING_Q 客套收尾问句（"还有别的要问吗"）-> completed
+ *     G5_CONTINGENCY 条件式未来指令（"训练中如果有感觉告诉我"）-> 跳过 G5
  */
 const fs = require('fs');
 const os = require('os');
@@ -69,6 +74,23 @@ const G5_SPECIFIC = /(哪条|哪个|哪些|什么内容|结果|数据|进度|tok
 // 软问号（A-not-A 征询，无问号也是提问）：会不会 / 行不行 / 好不好 …
 const ANA_RE = /行不行|好不好|可不可以|能不能|要不要|会不会|对不对|合不合适|怎么样|如何|可否|行吗/g;
 
+// 0.1.15 开放邀请豁免（第四轮 5 条误判）：主任务交付完成后结尾的
+// "需要的话我可以…" / "如果你把X给我，我可以…"是 Claude 主动提供的可选后续，
+// 不是等回复。判据：末行无问号收尾 + "能力提供"句式（我可以/我能）。
+// 真等待是"把X发我/告诉我"式请托，不含"我可以"。
+// 刻意不含"我会"（"回来告诉我一声，我会继续"是真等待）。
+const OFFER_RE = new RegExp(
+  '((?:需要|有需要|如有需要|如果需要|如果你需要|如果您需要)的话?[^?？]{0,40}我(?:可以|能))|' +
+  '((?:如果|若|要是)[^?？]{0,60}给我[^?？]{0,20}我(?:可以|能))'
+);
+// 0.1.15 客套收尾问句豁免（第四轮误判）："今天还有别的要问吗？"是交付后的
+// 关门语，不是新问题。注意不含"还需要/还有什么需要"（那可能是真征询）。
+const CLOSING_Q = /(还有(什么|别的|其他|其它)(要问|想问|要说的|要补充|问题)|还有什么(问题|要问|要补充)|还有别的要问|还有想问的)/;
+// 0.1.15 G5 条件式未来指令豁免（第四轮误判）："训练中如果有感觉，告诉我"
+// 是前瞻性叮咛，动作发生在未来，不是当下等回复。
+// 刻意不含"问题/报错/错误"（"如果运行报错，把报错信息发我"是真等待）。
+const G5_CONTINGENCY = /(如果|要是|若)[^?？。]{0,25}(有|出现)(任何|明显)?.{0,6}(感觉|异常|不适|疼痛|副作用|反应)/;
+
 // 返回一行中"提问信号"（问号 / A-not-A 词）最后一个字符的下标；无则 -1
 function askTailIndex(ln) {
   const q = Math.max(ln.lastIndexOf('？'), ln.lastIndexOf('?'));
@@ -107,6 +129,12 @@ function isQuestion(text) {
   for (const ln of lines) {
     if (isSelfDecided(ln)) return false;
   }
+
+  // 0.1.15 客套收尾问句：末行是关门语 -> 整条消息已完成
+  if (CLOSING_Q.test(last)) return false;
+
+  // 0.1.15 开放邀请豁免：末行无问号收尾且是"我可以…"能力提供句 -> 已完成
+  if (!/[?？]\s*$/.test(last) && OFFER_RE.test(last)) return false;
 
   // R1/R2：末行强信号
   if (/[?？]$/.test(last)) return true;
@@ -152,7 +180,9 @@ function isQuestion(text) {
   for (const ln of lines) {
     if (ENUM_START.test(ln)) enumCount++;
   }
-  if (enumCount >= 2 && /(选|挑|哪个|建议|推荐|拿个主意|帮我|帮您|你(来|给)|您(来|给))/.test(joined)) return true;
+  // 0.1.15：触发词收紧为"用户导向"——枚举+裸"建议/选/推荐"在纯建议句里
+  // （"建议先让研发确认第1点"）会误伤，必须是"建议你/你选/拿个主意"式征询。
+  if (enumCount >= 2 && /(你|您)(选|挑|来选|来挑|定一下|拍板)|选(哪个|哪一项|哪一种|哪个方案)|哪个(更好|更合适|更靠谱|好)|拿个主意|建议(你|您)|推荐(你|您)|帮我(选|挑|拿主意)/.test(joined)) return true;
   for (const ln of lines) {
     if (G3_PICK.test(ln)) return true;
   }
@@ -160,10 +190,11 @@ function isQuestion(text) {
   for (const ln of lines) {
     if (G4.test(ln)) return true;
   }
-  // G5 祈使请托（0.1.13；0.1.14 扩词 + 客套豁免）
+  // G5 祈使请托（0.1.13；0.1.14 扩词 + 客套豁免；0.1.15 条件式未来指令豁免）
   for (const ln of lines) {
     if (!G5_IMPERATIVE.test(ln)) continue;
     if (G5_COURTESY.test(ln) && !G5_SPECIFIC.test(ln)) continue;
+    if (G5_CONTINGENCY.test(ln)) continue;
     return true;
   }
 
