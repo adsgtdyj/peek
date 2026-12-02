@@ -20,4 +20,7 @@ contextBridge.exposeInMainWorld('notifier', {
   appVersion: () => ipcRenderer.invoke('app:version'),
   relaySave: (cfg) => ipcRenderer.invoke('relay:save', cfg),
   relayTest: () => ipcRenderer.invoke('relay:test'),
+  autoLaunchStatus: () => ipcRenderer.invoke('autolaunch:status'),
+  autoLaunchSet: (enabled) => ipcRenderer.invoke('autolaunch:set', enabled),
+  httpInfo: () => ipcRenderer.invoke('http:info'),
 });

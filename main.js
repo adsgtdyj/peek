@@ -329,22 +329,17 @@ function rebuildTrayMenu() {
     Menu.buildFromTemplate([
       { label: '设置', click: () => createSettingsWindow() },
       { label: '查看历史', click: () => createHistoryWindow() },
+      { type: 'separator' },
       {
-        label: '开机启动',
-        type: 'checkbox',
-        checked: isAutoLaunchEnabled(),
-        click: (item) => {
-          setAutoLaunch(item.checked);
-          rebuildTrayMenu();
-          pushEvent({
-            source: 'Peek',
-            task: item.checked ? '开机自启 已开启' : '开机自启 已关闭',
-            status: item.checked ? 'completed' : 'info',
-          });
+        label: '重启 Peek',
+        click: () => {
+          // 0.1.16：通知窗口偶尔卡死（托盘在但不弹胶囊）时的最可靠兜底——
+          // relaunch + exit 整进程重启，自动开机启动/托盘/hook 都不受影响
+          console.log('[notifier] manual restart requested');
+          app.relaunch();
+          app.exit(0);
         },
       },
-      { type: 'separator' },
-      { label: `HTTP 服务: http://127.0.0.1:${PORT}`, enabled: false },
       { type: 'separator' },
       { label: '退出', role: 'quit' },
     ]),
@@ -910,6 +905,15 @@ function claudeDisconnect() {
 }
 
 ipcMain.handle('app:version', () => app.getVersion());
+
+// 0.1.16：开机启动从托盘菜单迁到设置页
+ipcMain.handle('autolaunch:status', () => isAutoLaunchEnabled());
+ipcMain.handle('autolaunch:set', (_e, enabled) => {
+  setAutoLaunch(!!enabled);
+  return { ok: true, enabled: isAutoLaunchEnabled() };
+});
+// 0.1.16：HTTP 事件入口信息迁到设置页展示
+ipcMain.handle('http:info', () => ({ port: PORT, url: `http://127.0.0.1:${PORT}` }));
 
 ipcMain.handle('claude:status', () => ({
   connected: isClaudeConnected(),

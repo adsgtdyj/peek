@@ -29,6 +29,31 @@
   }
   .card + .card { margin-top: 12px; }
 
+  /* 0.1.16 通用设置：复选框行 */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .toggle-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #007aff;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .toggle-row label {
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .mono {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 12px;
+    color: #6e6e73;
+  }
+
   .card-head {
     display: flex;
     align-items: baseline;
@@ -187,6 +212,27 @@
 
 <div class="card">
   <div class="card-head">
+    <span class="card-title">通用</span>
+  </div>
+  <div class="card-desc">开机启动：登录 Windows 后 Peek 自动后台运行，无需手动打开。</div>
+
+  <div class="toggle-row">
+    <input type="checkbox" id="autoLaunchChk" disabled>
+    <label for="autoLaunchChk">开机自动启动 Peek</label>
+  </div>
+  <div class="msg" id="generalMsg"></div>
+
+  <details>
+    <summary>事件入口（一般不用管）</summary>
+    <div class="fold-body note">
+      本机所有工具（Claude Code hook、WorkBuddy 监听等）通过 <span class="mono" id="httpUrl">…</span>
+      把通知事件推给 Peek，只监听 127.0.0.1，不对外网开放。若端口被其他程序占用，通知会静默丢失。
+    </div>
+  </details>
+</div>
+
+<div class="card">
+  <div class="card-head">
     <span class="card-title">Claude Code 通知接入</span>
     <span class="badge off" id="claudeBadge">检测中</span>
   </div>
@@ -244,6 +290,38 @@
   const toggleBtn = document.getElementById('toggleBtn');
   const testBtn = document.getElementById('testBtn');
   const msgEl = document.getElementById('msg');
+
+  // ---- 0.1.16 通用设置 ----
+  const autoLaunchChk = document.getElementById('autoLaunchChk');
+  const generalMsg = document.getElementById('generalMsg');
+  const httpUrl = document.getElementById('httpUrl');
+
+  (async () => {
+    try {
+      autoLaunchChk.checked = await window.notifier.autoLaunchStatus();
+      autoLaunchChk.disabled = false;
+      const info = await window.notifier.httpInfo();
+      httpUrl.textContent = info.url;
+    } catch (e) {
+      generalMsg.textContent = '状态读取失败: ' + e.message;
+      generalMsg.className = 'msg error';
+    }
+  })();
+
+  autoLaunchChk.addEventListener('change', async () => {
+    autoLaunchChk.disabled = true;
+    try {
+      const r = await window.notifier.autoLaunchSet(autoLaunchChk.checked);
+      autoLaunchChk.checked = r.enabled;
+      generalMsg.textContent = r.enabled ? '已开启开机启动' : '已关闭开机启动';
+      generalMsg.className = 'msg ok';
+    } catch (e) {
+      generalMsg.textContent = '失败: ' + e.message;
+      generalMsg.className = 'msg error';
+      autoLaunchChk.checked = await window.notifier.autoLaunchStatus();
+    }
+    autoLaunchChk.disabled = false;
+  });
 
   function setMsg(text, kind) {
     msgEl.textContent = text || '';
