@@ -29,24 +29,31 @@
   }
   .card + .card { margin-top: 12px; }
 
-  /* 0.1.16 通用设置：复选框行 */
+  /* 0.1.16 通用设置：复选框行（0.1.17 修正：全局 input 的 flex:1/padding/border
+     会命中 checkbox，导致复选框被拉伸、文字被推到右边；此处全部重置） */
   .toggle-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-top: 14px;
+    margin-top: 6px;
   }
   .toggle-row input[type="checkbox"] {
+    flex: 0 0 auto;
+    padding: 0;
+    border: none;
+    background: none;
     width: 16px;
     height: 16px;
+    margin: 0;
     accent-color: #007aff;
     cursor: pointer;
-    flex-shrink: 0;
   }
   .toggle-row label {
     font-size: 13px;
+    color: #1c1c1e;
     cursor: pointer;
     user-select: none;
+    flex: 0 0 auto;
   }
   .mono {
     font-family: Consolas, Menlo, monospace;
@@ -214,7 +221,6 @@
   <div class="card-head">
     <span class="card-title">通用</span>
   </div>
-  <div class="card-desc">开机启动：登录 Windows 后 Peek 自动后台运行，无需手动打开。</div>
 
   <div class="toggle-row">
     <input type="checkbox" id="autoLaunchChk" disabled>
@@ -313,8 +319,8 @@
     try {
       const r = await window.notifier.autoLaunchSet(autoLaunchChk.checked);
       autoLaunchChk.checked = r.enabled;
-      generalMsg.textContent = r.enabled ? '已开启开机启动' : '已关闭开机启动';
-      generalMsg.className = 'msg ok';
+      // 0.1.17：成功时静默（用户要求界面只留复选框+文字），仅失败时提示
+      generalMsg.textContent = '';
     } catch (e) {
       generalMsg.textContent = '失败: ' + e.message;
       generalMsg.className = 'msg error';
